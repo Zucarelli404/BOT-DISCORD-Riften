@@ -1,0 +1,32 @@
+"""
+Módulo de configuração central do bot Riften.
+Carrega variáveis de ambiente e define parâmetros padrão.
+"""
+
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Carrega variáveis do arquivo .env
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=BASE_DIR / ".env")
+
+# Token do Discord
+DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
+
+# Prefixo padrão (caso utilize comandos com prefixo)
+DEFAULT_PREFIX = os.getenv("DEFAULT_PREFIX", "!")
+
+# ID da Guild para testes rápidos (opcional)
+GUILD_ID_RAW = os.getenv("GUILD_ID", "").strip()
+GUILD_ID = int(GUILD_ID_RAW) if GUILD_ID_RAW.isdigit() else None
+
+# Caminho do banco de dados SQLite
+DATABASE_PATH = BASE_DIR / "database" / "riften_bot.db"
+
+# Cores temáticas para Embeds (Hex)
+COLOR_DEFAULT = 0x5865F2  # Blurple Discord
+COLOR_SUCCESS = 0x57F287  # Verde
+COLOR_WARNING = 0xFEE75C  # Amarelo
+COLOR_ERROR = 0xED4245    # Vermelho
+COLOR_CLAN = 0x9B59B6     # Roxo Riften

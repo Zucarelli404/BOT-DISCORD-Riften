@@ -1,0 +1,519 @@
+"""
+Cog de Boas-Vindas, Registro de Membros, Seleção de Classes (Cidadão / Comerciante) e Sistema de Aprovação da Guarda por Capitães.
+"""
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+from typing import Optional, Literal
+from database.db import db
+from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
+from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN
+
+
+class GuardApprovalView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def _check_captain_permission(self, interaction: discord.Interaction) -> bool:
+        """Verifica se o usuário que clicou é Capitão da Guarda ou Administrador."""
+        if interaction.user.guild_permissions.administrator:
+            return True
+
+        settings = await db.get_guild_settings(interaction.guild_id) or {}
+        role_capitao_id = settings.get("role_capitao_id")
+
+        if not role_capitao_id:
+            # Se não houver cargo configurado, administradores ou quem tem permissão de gerenciar cargos pode
+            return interaction.user.guild_permissions.manage_roles
+
+        role_capitao = interaction.guild.get_role(role_capitao_id)
+        if role_capitao and role_capitao in interaction.user.roles:
+            return True
+
+        return False
+
+    @discord.ui.button(label="Aprovar Alistamento", style=discord.ButtonStyle.success, emoji="✅", custom_id="guard_btn:approve")
+    async def approve_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+
+        if not await self._check_captain_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas os **Capitães da Guarda** ou Administradores podem aprovar alistamentos!"),
+                ephemeral=True
+            )
+
+        # Localiza os dados do pedido a partir do embed da mensagem
+        msg = interaction.message
+        if not msg.embeds:
+            return await interaction.followup.send(embed=error_embed("Erro", "Mensagem de alistamento inválida."), ephemeral=True)
+
+        embed = msg.embeds[0]
+        guild = interaction.guild
+
+        # Procura o ID do usuário no footer ou nos campos do embed
+        applicant_id = None
+        for field in embed.fields:
+            if "Candidato" in field.name or "Recruta" in field.name:
+                # Extrai o ID do formato <@123456>
+                val = field.value
+                digits = "".join(filter(str.isdigit, val))
+                if digits:
+                    applicant_id = int(digits)
+                break
+
+        if not applicant_id:
+            return await interaction.followup.send(embed=error_embed("Erro", "Não foi possível identificar o recruta deste pedido."), ephemeral=True)
+
+        applicant = guild.get_member(applicant_id)
+        settings = await db.get_guild_settings(guild.id) or {}
+        role_guarda_id = settings.get("role_guarda_id")
+        role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
+
+        # Extrai o nome do personagem do embed
+        char_name = "Guarda"
+        for field in embed.fields:
+            if "Nome de Personagem" in field.name or "Personagem" in field.name:
+                char_name = field.value.replace("`", "").strip()
+                break
+
+        # 1. Atribui o cargo de Guarda ao membro
+        if applicant and role_guarda:
+            try:
+                await applicant.add_roles(role_guarda, reason=f"Alistamento aprovado pelo Capitão {interaction.user.name}")
+            except discord.Forbidden:
+                pass
+
+        # 2. Atualiza Nickname do membro
+        if applicant:
+            new_nick = f"[Guarda] {char_name}"
+            try:
+                await applicant.edit(nick=new_nick[:32], reason=f"Aprovado na Guarda por {interaction.user.name}")
+            except discord.Forbidden:
+                pass
+
+        # 3. Salva no banco de dados
+        await db.register_or_update_clan_member(
+            user_id=applicant_id,
+            guild_id=guild.id,
+            char_name=char_name,
+            rank_name="Guarda",
+            notes=f"Alistamento aprovado por {interaction.user.name}"
+        )
+
+        # 4. Atualiza o status do Embed
+        new_embed = discord.Embed(
+            title="🛡️ Alistamento na Guarda: APROVADO! ✅",
+            description=f"O pedido de alistamento foi **aprovado** pelo Capitão {interaction.user.mention}!",
+            color=COLOR_SUCCESS,
+            timestamp=discord.utils.utcnow()
+        )
+        for field in embed.fields:
+            if "Status" not in field.name:
+                new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
+
+        new_embed.add_field(
+            name="📌 Status Final",
+            value=f"✅ **Aprovado por:** {interaction.user.mention}\n🎖️ **Cargo:** {role_guarda.mention if role_guarda else 'Guarda'}",
+            inline=False
+        )
+        if applicant and applicant.display_avatar:
+            new_embed.set_thumbnail(url=applicant.display_avatar.url)
+
+        # Desativa os botões
+        for item in self.children:
+            item.disabled = True
+
+        await msg.edit(embed=new_embed, view=self)
+
+        # 5. Notifica o candidato por DM ou menção no canal
+        if applicant:
+            try:
+                dm_embed = success_embed(
+                    "Alistamento Aprovado! ⚔️",
+                    f"Saudações, recruta!\nSeu alistamento na **Guarda de Riften** foi **APROVADO** pelo Capitão {interaction.user.mention}!\n\n"
+                    f"Pegue seu equipamento no quartel e mantenha a ordem da cidade."
+                )
+                await applicant.send(embed=dm_embed)
+            except discord.HTTPException:
+                pass
+
+        await interaction.followup.send(
+            embed=success_embed("Recruta Aprovado!", f"O alistamento de <@{applicant_id}> foi confirmado com sucesso."),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="Recusar Alistamento", style=discord.ButtonStyle.danger, emoji="❌", custom_id="guard_btn:reject")
+    async def reject_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+
+        if not await self._check_captain_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas os **Capitães da Guarda** ou Administradores podem recusar alistamentos!"),
+                ephemeral=True
+            )
+
+        msg = interaction.message
+        if not msg.embeds:
+            return await interaction.followup.send(embed=error_embed("Erro", "Mensagem de alistamento inválida."), ephemeral=True)
+
+        embed = msg.embeds[0]
+        guild = interaction.guild
+
+        applicant_id = None
+        for field in embed.fields:
+            if "Candidato" in field.name or "Recruta" in field.name:
+                val = field.value
+                digits = "".join(filter(str.isdigit, val))
+                if digits:
+                    applicant_id = int(digits)
+                break
+
+        applicant = guild.get_member(applicant_id) if applicant_id else None
+
+        new_embed = discord.Embed(
+            title="🛡️ Alistamento na Guarda: RECUSADO ❌",
+            description=f"O pedido de alistamento foi **recusado** pelo Capitão {interaction.user.mention}.",
+            color=COLOR_ERROR,
+            timestamp=discord.utils.utcnow()
+        )
+        for field in embed.fields:
+            if "Status" not in field.name:
+                new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
+
+        new_embed.add_field(
+            name="📌 Status Final",
+            value=f"❌ **Recusado por:** {interaction.user.mention}",
+            inline=False
+        )
+
+        for item in self.children:
+            item.disabled = True
+
+        await msg.edit(embed=new_embed, view=self)
+
+        # Notifica o candidato
+        if applicant:
+            try:
+                dm_embed = error_embed(
+                    "Alistamento Não Aprovado",
+                    f"Saudações.\nSeu pedido de alistamento na **Guarda de Riften** foi avaliado e **recusado** pelo Capitão {interaction.user.mention}.\n"
+                    f"Você pode tentar registrar-se como Cidadão ou Comerciante nos portões."
+                )
+                await applicant.send(embed=dm_embed)
+            except discord.HTTPException:
+                pass
+
+        await interaction.followup.send(
+            embed=warning_embed("Alistamento Recusado", f"O pedido de <@{applicant_id}> foi recusado."),
+            ephemeral=True
+        )
+
+
+class ClassRegistrationModal(discord.ui.Modal):
+    def __init__(self, class_type: Literal["cidadao", "comerciante", "guarda"]):
+        titles = {
+            "cidadao": "Registro de Cidadão de Riften",
+            "comerciante": "Registro de Comerciante de Riften",
+            "guarda": "Alistamento na Guarda de Riften"
+        }
+        super().__init__(title=titles.get(class_type, "Registro de Membro"))
+        self.class_type = class_type
+
+        self.char_name = discord.ui.TextInput(
+            label="Nome do Personagem / Apelido",
+            placeholder="Digite como você deseja ser chamado(a)...",
+            min_length=2,
+            max_length=25,
+            required=True
+        )
+        self.add_item(self.char_name)
+
+        self.bio = discord.ui.TextInput(
+            label="Motivação / Biografia Breve",
+            placeholder="Conte suas habilidades, origem ou por que deseja entrar...",
+            style=discord.TextStyle.paragraph,
+            max_length=250,
+            required=(class_type == "guarda")  # Obrigatório para Guarda, opcional para os outros
+        )
+        self.add_item(self.bio)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        member = interaction.user
+
+        settings = await db.get_guild_settings(guild.id) or {}
+
+        # ==========================================
+        # FLUXO ESPECIAL: GUARDA (REQUER APROVAÇÃO DO CAPITÃO)
+        # ==========================================
+        if self.class_type == "guarda":
+            # 1. Verifica se já possui um pedido pendente
+            pending = await db.get_pending_guard_application(guild.id, member.id)
+            if pending:
+                return await interaction.followup.send(
+                    embed=warning_embed(
+                        "Solicitação Já Enviada",
+                        "Você já possui um pedido de alistamento na Guarda aguardando avaliação dos Capitães!"
+                    ),
+                    ephemeral=True
+                )
+
+            # 2. Identifica o canal do quartel/análise e o cargo de capitão
+            guard_channel_id = settings.get("guard_requests_channel_id") or settings.get("log_channel_id")
+            guard_channel = guild.get_channel(guard_channel_id) if guard_channel_id else interaction.channel
+
+            role_capitao_id = settings.get("role_capitao_id")
+            role_capitao = guild.get_role(role_capitao_id) if role_capitao_id else None
+
+            # 3. Cria o Embed de Solicitação de Alistamento
+            app_embed = clan_embed(
+                "🛡️ Novo Pedido de Alistamento na Guarda",
+                f"Um recruta apresentou-se aos portões solicitando ingresso na **Guarda de Riften**!"
+            )
+            app_embed.add_field(name="👤 Recruta / Usuário", value=member.mention, inline=True)
+            app_embed.add_field(name="🗡️ Nome de Personagem", value=f"`{self.char_name.value}`", inline=True)
+            app_embed.add_field(name="📜 Motivação / Ficha", value=self.bio.value if self.bio.value else "*Não informada*", inline=False)
+            app_embed.add_field(name="⏳ Status", value="*Aguardando decisão dos Capitães da Guarda*", inline=False)
+
+            if member.display_avatar:
+                app_embed.set_thumbnail(url=member.display_avatar.url)
+
+            view = GuardApprovalView()
+            mention_str = role_capitao.mention if role_capitao else "⚔️ **Aos Capitães da Guarda:**"
+
+            try:
+                msg = await guard_channel.send(content=mention_str, embed=app_embed, view=view)
+                await db.create_guard_application(
+                    guild_id=guild.id,
+                    user_id=member.id,
+                    char_name=self.char_name.value,
+                    bio=self.bio.value,
+                    message_id=msg.id,
+                    channel_id=guard_channel.id
+                )
+            except discord.Forbidden:
+                return await interaction.followup.send(
+                    embed=error_embed("Erro de Envio", "O bot não possui permissão para enviar a solicitação no canal do quartel."),
+                    ephemeral=True
+                )
+
+            # Resposta para o usuário
+            response_embed = clan_embed(
+                "⚔️ Alistamento Enviado com Sucesso!",
+                f"Saudações, `{self.char_name.value}`!\n\n"
+                f"Sua solicitação de alistamento na **Guarda de Riften** foi entregue aos **Capitães**.\n"
+                f"Você receberá uma notificação assim que seu pedido for avaliado pelos superiores.\n\n"
+                f"⏳ *Mantenha-se a postos e aguarde o chamado!*"
+            )
+            return await interaction.followup.send(embed=response_embed, ephemeral=True)
+
+        # ==========================================
+        # FLUXO PADRÃO: CIDADÃO OU COMERCIANTE (IMEDIATO)
+        # ==========================================
+        role_map = {
+            "cidadao": ("role_cidadao_id", "🏛️ Cidadão", "Cidadão"),
+            "comerciante": ("role_comerciante_id", "💰 Comerciante", "Comerciante")
+        }
+
+        setting_key, class_display, rank_name = role_map[self.class_type]
+        role_id = settings.get(setting_key)
+        role = guild.get_role(role_id) if role_id else None
+
+        # 1. Atualizar o apelido no Discord
+        new_nick = f"[{rank_name}] {self.char_name.value}"
+        try:
+            await member.edit(nick=new_nick[:32], reason=f"Registro de classe: {rank_name}")
+        except discord.Forbidden:
+            pass
+
+        # 2. Atribuir o Cargo da Classe
+        role_assigned = False
+        if role:
+            try:
+                await member.add_roles(role, reason=f"Escolha de classe: {rank_name}")
+                role_assigned = True
+            except discord.Forbidden:
+                pass
+
+        # 3. Salvar no Banco de Dados
+        await db.register_or_update_clan_member(
+            user_id=member.id,
+            guild_id=guild.id,
+            char_name=self.char_name.value,
+            rank_name=rank_name,
+            notes=self.bio.value
+        )
+
+        lore_messages = {
+            "cidadao": "Você agora é um cidadão oficial de Riften! Aproveite os salões, tavernas e a vida na cidade.",
+            "comerciante": "Boas vendas! As bancas do mercado de Riften estão prontas para suas mercadorias e lucros."
+        }
+
+        embed = clan_embed(
+            f"Registro Concluído: {class_display}",
+            f"Bem-vindo(a), {member.mention}!\n\n"
+            f"📜 **Nome registrado:** `{self.char_name.value}`\n"
+            f"🏷️ **Apelido no servidor:** `{new_nick[:32]}`\n"
+            f"🎖️ **Cargo atribuído:** {role.mention if role_assigned else '*Cargo não configurado pelo admin*'}\n\n"
+            f"✨ *{lore_messages[self.class_type]}*"
+        )
+        if member.display_avatar:
+            embed.set_thumbnail(url=member.display_avatar.url)
+
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+class WelcomeClassView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Cidadão", style=discord.ButtonStyle.primary, emoji="🏛️", custom_id="btn_class:cidadao")
+    async def btn_cidadao(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ClassRegistrationModal("cidadao"))
+
+    @discord.ui.button(label="Comerciante", style=discord.ButtonStyle.success, emoji="💰", custom_id="btn_class:comerciante")
+    async def btn_comerciante(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ClassRegistrationModal("comerciante"))
+
+    @discord.ui.button(label="Alistar-se como Guarda (Requer Capitão)", style=discord.ButtonStyle.danger, emoji="⚔️", custom_id="btn_class:guarda")
+    async def btn_guarda(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ClassRegistrationModal("guarda"))
+
+
+class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member):
+        guild = member.guild
+        settings = await db.get_guild_settings(guild.id)
+        if not settings:
+            return
+
+        # 1. Atribuição Automática de Cargo de Entrada (Auto-Role)
+        autorole_id = settings.get("autorole_id")
+        if autorole_id:
+            role = guild.get_role(autorole_id)
+            if role:
+                try:
+                    await member.add_roles(role, reason="Riften Bot - Auto-Role de Entrada")
+                except discord.Forbidden:
+                    pass
+
+        # 2. Mensagem de Boas-Vindas no Canal Configurado
+        welcome_channel_id = settings.get("welcome_channel_id")
+        if welcome_channel_id:
+            channel = guild.get_channel(welcome_channel_id)
+            if channel and isinstance(channel, discord.TextChannel):
+                embed = clan_embed(
+                    f"⚔️ Bem-vindo(a) aos portões de {guild.name}!",
+                    f"Saudações, {member.mention}! Um novo viajante acaba de cruzar as muralhas de nossa cidade.\n\n"
+                    f"👥 **Cidadão nº:** `{guild.member_count}`\n\n"
+                    f"🛡️ **Escolha o seu caminho em Riften:**\n"
+                    f"• 🏛️ **Cidadão:** Vida civil, tavernas e eventos.\n"
+                    f"• 💰 **Comerciante:** Negocie, abra sua loja e movimente o mercado.\n"
+                    f"• ⚔️ **Guarda:** Defesa da cidade *(requer avaliação e aprovação dos Capitães)*.\n\n"
+                    f"👉 *Clique em um dos botões abaixo para iniciar seu registro!*"
+                )
+                if member.display_avatar:
+                    embed.set_thumbnail(url=member.display_avatar.url)
+                if guild.icon:
+                    embed.set_footer(text=f"{guild.name} • Sistema de Entrada", icon_url=guild.icon.url)
+
+                try:
+                    await channel.send(content=f"👋 {member.mention}", embed=embed, view=WelcomeClassView())
+                except discord.Forbidden:
+                    pass
+
+    @app_commands.command(name="painel_boasvindas", description="Envia o painel fixo de Boas-Vindas e Registro de Classes (Cidadão/Comerciante/Guarda).")
+    @app_commands.describe(
+        titulo="Título do painel de boas-vindas",
+        descricao="Texto de apresentação da cidade e classes"
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    async def painel_boasvindas(
+        self,
+        interaction: discord.Interaction,
+        titulo: str = "Portões de Riften - Registro de Entrada",
+        descricao: str = (
+            "Seja bem-vindo(a) a **Riften**!\n\n"
+            "Antes de explorar a cidade, declare sua ocupação nos portões:\n\n"
+            "🏛️ **Cidadão** — Acesso imediato à vida comunitária, tavernas e eventos.\n"
+            "💰 **Comerciante** — Acesso imediato às feiras, lojas e bancas de comércio.\n"
+            "⚔️ **Guarda** — Defensor juramentado *(requer aprovação da Capitania da Guarda)*.\n\n"
+            "👇 **Clique no botão correspondente à sua classe para se registrar:**"
+        )
+    ):
+        await interaction.response.defer(ephemeral=True)
+
+        embed = clan_embed(f"🏰 {titulo}", descricao)
+        embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/2592/2592317.png")
+        if interaction.guild.icon:
+            embed.set_footer(text=f"{interaction.guild.name} • Registro Oficial", icon_url=interaction.guild.icon.url)
+
+        await interaction.channel.send(embed=embed, view=WelcomeClassView())
+        await interaction.followup.send(embed=success_embed("Painel Publicado!", "O painel de classes foi enviado com sucesso no canal."), ephemeral=True)
+
+    @app_commands.command(name="registrar", description="Registra manualmente um membro definindo seu nome e classe.")
+    @app_commands.describe(
+        membro="Membro que será registrado",
+        nome_ou_nick="Nome ou Nick de RPG do membro",
+        classe="Classe do membro (Cidadão, Comerciante ou Guarda)"
+    )
+    @app_commands.checks.has_permissions(manage_roles=True)
+    async def registrar(
+        self,
+        interaction: discord.Interaction,
+        membro: discord.Member,
+        nome_ou_nick: str,
+        classe: Literal["Cidadão", "Comerciante", "Guarda"]
+    ):
+        await interaction.response.defer(ephemeral=False)
+        guild = interaction.guild
+        settings = await db.get_guild_settings(guild.id) or {}
+
+        role_keys = {
+            "Cidadão": "role_cidadao_id",
+            "Comerciante": "role_comerciante_id",
+            "Guarda": "role_guarda_id"
+        }
+        role_id = settings.get(role_keys[classe])
+        role = guild.get_role(role_id) if role_id else None
+
+        new_nick = f"[{classe}] {nome_ou_nick}"
+        try:
+            await membro.edit(nick=new_nick[:32], reason=f"Registro manual feito por {interaction.user.name}")
+        except discord.Forbidden:
+            pass
+
+        role_added = False
+        if role:
+            try:
+                await membro.add_roles(role, reason=f"Registro manual por {interaction.user.name}")
+                role_added = True
+            except discord.Forbidden:
+                pass
+
+        await db.register_or_update_clan_member(
+            user_id=membro.id,
+            guild_id=guild.id,
+            char_name=nome_ou_nick,
+            rank_name=classe
+        )
+
+        embed = success_embed(
+            "Membro Registrado com Sucesso!",
+            f"👤 **Membro:** {membro.mention}\n"
+            f"🏷️ **Novo Nick:** `{new_nick[:32]}`\n"
+            f"🎖️ **Classe / Patente:** `{classe}`\n"
+            f"🛡️ **Cargo Atribuído:** {role.mention if role_added else '*Cargo não configurado*'}\n"
+            f"👑 **Registrado por:** {interaction.user.mention}"
+        )
+        await interaction.followup.send(embed=embed)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(WelcomeCog(bot))
