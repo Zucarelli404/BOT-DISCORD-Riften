@@ -120,9 +120,9 @@ def get_guard_rank_info(rank_name: str) -> Dict:
 
 
 def format_service_time(joined_at_raw) -> str:
-    """Calcula e formata o tempo de serviço militar na Guarda."""
+    """Calcula e formata o tempo de serviço militar na Guarda de forma concisa."""
     if not joined_at_raw:
-        return "Recém-chegado"
+        return "Recente"
     try:
         if isinstance(joined_at_raw, str):
             dt = datetime.fromisoformat(joined_at_raw.replace("Z", "+00:00"))
@@ -138,23 +138,23 @@ def format_service_time(joined_at_raw) -> str:
 
         if days == 0:
             hours = max(1, delta.seconds // 3600)
-            return f"{hours}h de guarda (Hoje)"
+            return f"{hours}h de serviço"
         elif days < 7:
-            return f"{days} dia{'s' if days > 1 else ''} de guarda"
+            return f"{days} dia{'s' if days > 1 else ''}"
         elif days < 30:
             weeks = days // 7
             rem_days = days % 7
-            text = f"{weeks} semana{'s' if weeks > 1 else ''}"
+            text = f"{weeks} sem{'s' if weeks > 1 else ''}"
             if rem_days > 0:
-                text += f" e {rem_days}d"
-            return f"{text} ({days} dias)"
+                text += f" {rem_days}d"
+            return f"{text} ({days}d)"
         else:
             months = days // 30
             rem_days = days % 30
             text = f"{months} mês{'es' if months > 1 else ''}"
             if rem_days > 0:
-                text += f" e {rem_days}d"
-            return f"{text} ({days} dias)"
+                text += f" {rem_days}d"
+            return f"{text} ({days}d)"
     except Exception:
         return str(joined_at_raw)[:10]
 
@@ -211,60 +211,75 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
     embed = clan_embed(
         "🏰 COMUNICADO OFICIAL DA GUARDA DE RIFTEN",
         "**\"MURALHAS NÃO RECUAM.\"**\n"
-        "*Por ordem do Alto Comando, é divulgada a hierarquia e o efetivo militar oficial da guarnição de Riften:*\n\n"
+        "*Por ordem do Alto Comando, é divulgada a cadeia de comando e efetivo militar de Riften:*\n\n"
         f"👥 **Efetivo Total da Guarda:** `{total_guardas}` combatentes juramentados\n"
         f"───────────────────────────"
     )
 
     # I. ALTO COMANDO
-    alto_comando_text = []
-    lorde = rank_groups.get("Lorde Comandante", [])
-    if lorde:
-        for s in lorde:
-            alto_comando_text.append(f"• 👑 <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{format_service_time(s.get('joined_at'))}*")
+    lorde_members = rank_groups.get("Lorde Comandante", [])
+    if lorde_members:
+        lorde_lines = [f"• <@{s['user_id']}> — ⏱️ *{format_service_time(s.get('joined_at'))}*" for s in lorde_members]
     else:
-        alto_comando_text.append("*Vago — Respondendo diretamente ao Trono de Riften.*")
-    embed.add_field(name="👑 I. ALTO COMANDO", value="\n".join(alto_comando_text) + "\n*Autoridade suprema do feudo.*", inline=False)
+        lorde_lines = ["• *Posto vago — Respondendo ao Trono de Riften*"]
+    
+    embed.add_field(
+        name="👑 I. ALTO COMANDO",
+        value=f"👑 **Lorde Comandante**\n" + "\n".join(lorde_lines) + "\n*Autoridade suprema do feudo e tesouro da caserna.*",
+        inline=False
+    )
 
     # II. COMANDANTES DE DIVISÃO
-    div_text = []
-    for div_rank in ["Comandante dos Cavaleiros Negros", "Comandante das Fronteiras & Caça"]:
-        info = get_guard_rank_info(div_rank)
-        mems = rank_groups.get(div_rank, [])
+    div_sections = []
+    for div_name, div_emoji in [("Comandante dos Cavaleiros Negros", "🐉"), ("Comandante das Fronteiras & Caça", "🐺")]:
+        mems = rank_groups.get(div_name, [])
+        count_str = f" ({len(mems)})" if mems else ""
+        lines = [f"{div_emoji} **{div_name}**{count_str}"]
         if mems:
-            m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems]
-            div_text.append(f"**{info['emoji']} {div_rank}:** {', '.join(m_lines)}")
+            for s in mems:
+                lines.append(f"• <@{s['user_id']}> — ⏱️ *{format_service_time(s.get('joined_at'))}*")
         else:
-            div_text.append(f"**{info['emoji']} {div_rank}:** *Posto disponível*")
-    embed.add_field(name="🐉 II. COMANDANTES DE DIVISÃO", value="\n".join(div_text), inline=False)
+            lines.append("• *Posto vago*")
+        div_sections.append("\n".join(lines))
+
+    embed.add_field(
+        name="🐉 II. COMANDANTES DE DIVISÃO",
+        value="\n\n".join(div_sections),
+        inline=False
+    )
 
     # III. CORPO DE OFICIAIS
-    oficiais_text = []
-    for of_rank in ["Alto-Capitão", "Capitão", "Mestre de Armas"]:
-        info = get_guard_rank_info(of_rank)
-        mems = rank_groups.get(of_rank, [])
-        count = len(mems)
+    oficiais_sections = []
+    for of_name, of_emoji in [("Alto-Capitão", "⚜️"), ("Capitão", "⚔️"), ("Mestre de Armas", "🪖")]:
+        mems = rank_groups.get(of_name, [])
+        count_str = f" ({len(mems)})" if mems else " (0)"
+        lines = [f"{of_emoji} **{of_name}**{count_str}"]
         if mems:
-            m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems[:4]]
-            if count > 4:
-                m_lines.append(f"*+{count - 4} oficiais*")
-            oficiais_text.append(f"• **{info['emoji']} {of_rank} ({count}):** {', '.join(m_lines)}")
+            for s in mems[:6]:
+                lines.append(f"• <@{s['user_id']}> — ⏱️ *{format_service_time(s.get('joined_at'))}*")
+            if len(mems) > 6:
+                lines.append(f"*...e mais {len(mems) - 6} oficiais*")
         else:
-            oficiais_text.append(f"• **{info['emoji']} {of_rank} (0):** *Nenhum oficial*")
-    embed.add_field(name="⚜️ III. CORPO DE OFICIAIS", value="\n".join(oficiais_text), inline=False)
+            lines.append("• *Nenhum oficial*")
+        oficiais_sections.append("\n".join(lines))
+
+    embed.add_field(
+        name="⚜️ III. CORPO DE OFICIAIS",
+        value="\n\n".join(oficiais_sections),
+        inline=False
+    )
 
     # IV. TROPA & RECRUTAMENTO
-    tropa_text = []
-    for tr_rank in ["Guarda", "Recruta"]:
-        info = get_guard_rank_info(tr_rank)
-        mems = rank_groups.get(tr_rank, [])
-        count = len(mems)
+    tropa_sections = []
+    for tr_name, tr_emoji in [("Guarda", "🛡️"), ("Recruta", "🗡️")]:
+        mems = rank_groups.get(tr_name, [])
+        count_str = f" ({len(mems)})" if mems else " (0)"
+        lines = [f"{tr_emoji} **{tr_name}**{count_str}"]
         if mems:
-            s_lines = []
-            for s in mems[:8]:
+            for s in mems[:10]:
                 tempo_str = format_service_time(s.get("joined_at"))
                 destaque = ""
-                if tr_rank == "Recruta":
+                if tr_name == "Recruta":
                     try:
                         dt = datetime.fromisoformat(str(s.get("joined_at")).replace("Z", "+00:00"))
                         if dt.tzinfo is None:
@@ -273,14 +288,18 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                             destaque = " ⭐ **[Apto a Promoção!]**"
                     except Exception:
                         pass
-                s_lines.append(f"• <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{tempo_str}*{destaque}")
-            if count > 8:
-                s_lines.append(f"*...e mais {count - 8} soldados na linha de frente.*")
-            tropa_text.append(f"**{info['emoji']} {tr_rank} ({count}):**\n" + "\n".join(s_lines))
+                lines.append(f"• <@{s['user_id']}> — ⏱️ *{tempo_str}*{destaque}")
+            if len(mems) > 10:
+                lines.append(f"*...e mais {len(mems) - 10} soldados na muralha*")
         else:
-            tropa_text.append(f"**{info['emoji']} {tr_rank} (0):** *Sem soldados cadastrados*")
+            lines.append("• *Nenhum soldado*")
+        tropa_sections.append("\n".join(lines))
 
-    embed.add_field(name="🛡️ IV. TROPA & RECRUTAMENTO", value="\n\n".join(tropa_text), inline=False)
+    embed.add_field(
+        name="🛡️ IV. TROPA & RECRUTAMENTO",
+        value="\n\n".join(tropa_sections),
+        inline=False
+    )
 
     now_utc = datetime.now(timezone.utc)
     embed.set_footer(text=f"🔄 Atualizado a cada 2 min • Última atualização: {now_utc.strftime('%H:%M:%S UTC')} • Riften forja lendas")
@@ -297,17 +316,28 @@ class GuardHierarchyPanelView(discord.ui.View):
 
     @discord.ui.button(label="Atualizar Agora", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="guard_panel:refresh")
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
         embed = await generate_hierarchy_embed(interaction.guild)
         try:
             await interaction.message.edit(embed=embed, view=self)
             await interaction.followup.send("✅ Painel militar atualizado com sucesso!", ephemeral=True)
         except Exception as e:
-            await interaction.followup.send(f"❌ Erro ao atualizar mensagem: {e}", ephemeral=True)
+            try:
+                await interaction.followup.send(f"❌ Erro ao atualizar mensagem: {e}", ephemeral=True)
+            except Exception:
+                pass
 
     @discord.ui.button(label="Tabela de Soldos", style=discord.ButtonStyle.primary, emoji="💰", custom_id="guard_panel:soldos")
     async def soldos_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
         embed = clan_embed(
             "💰 Tabela Oficial de Soldos — Guarda de Riften",
             "Remuneração oficial estipulada pela Caserna por patente militar:\n───────────────────────────"
@@ -318,7 +348,10 @@ class GuardHierarchyPanelView(discord.ui.View):
                 value=f"💵 **Soldo:** `{r['soldo']:,} moedas`\n📝 *{r['desc']}*",
                 inline=False
             )
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        try:
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        except Exception:
+            pass
 
 
 class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
