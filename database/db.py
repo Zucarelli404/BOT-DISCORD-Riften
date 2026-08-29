@@ -684,6 +684,16 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
 
+    async def get_guard_application_by_message(self, guild_id: int, message_id: int) -> Optional[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute(
+                "SELECT * FROM guard_applications WHERE guild_id = ? AND message_id = ? ORDER BY app_id DESC LIMIT 1",
+                (guild_id, message_id)
+            )
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
     async def get_pending_guard_application(self, guild_id: int, user_id: int) -> Optional[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row

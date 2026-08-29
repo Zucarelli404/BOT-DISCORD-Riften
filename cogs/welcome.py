@@ -2,6 +2,7 @@
 Cog de Boas-Vindas, Registro de Membros, Seleção de Classes (Cidadão / Comerciante) e Sistema de Aprovação da Guarda por Capitães.
 """
 
+import re
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -46,13 +47,79 @@ class GuardApprovalView(discord.ui.View):
             "capitão", "capitão da guarda", "capitao", "capitao da guarda",
             "alto-capitão", "alto capitão", "lorde comandante", "lord comandante",
             "comandante da guarda real", "guarda real", "comandante dos cavaleiros negros",
-            "mestre de armas", "mestre das armas"
+            "comandante", "mestre de armas", "mestre das armas"
         }
         user_role_names = {r.name.lower() for r in interaction.user.roles}
         if officer_names.intersection(user_role_names):
             return True
 
         return interaction.user.guild_permissions.manage_roles
+
+    async def _extract_applicant_and_char(self, guild: discord.Guild, msg: discord.Message):
+        """Identifica de forma robusta o ID do recruta e o nome do personagem do pedido."""
+        applicant_id = None
+        char_name = "Guarda"
+
+        # 1. Tenta buscar no banco de dados via message_id
+        db_app = await db.get_guard_application_by_message(guild.id, msg.id)
+        if db_app:
+            applicant_id = db_app.get("user_id")
+            char_name = db_app.get("char_name") or "Guarda"
+            if applicant_id:
+                return applicant_id, char_name
+
+        if not msg.embeds:
+            return None, char_name
+
+        embed = msg.embeds[0]
+
+        # 2. Busca em campos do embed com menções <@123...>, @Nome ou dígitos
+        for field in embed.fields:
+            f_name = field.name.lower()
+            if any(k in f_name for k in ["voluntário", "voluntario", "candidato", "recruta", "usuário", "usuario", "membro", "soldado", "player", "user"]):
+                matches = re.findall(r'\d{17,20}', field.value)
+                if matches:
+                    applicant_id = int(matches[0])
+                    break
+
+                raw_name = field.value.replace("@", "").replace("<", "").replace(">", "").strip().lower()
+                for m in guild.members:
+                    if m.name.lower() == raw_name or m.display_name.lower() == raw_name or (m.global_name and m.global_name.lower() == raw_name):
+                        applicant_id = m.id
+                        break
+                if applicant_id:
+                    break
+
+        # 3. Busca por ID de 17-20 dígitos em qualquer campo, descrição ou footer do embed
+        if not applicant_id:
+            full_text = f"{embed.title or ''} {embed.description or ''} {embed.footer.text if embed.footer else ''}"
+            for field in embed.fields:
+                full_text += f" {field.name} {field.value}"
+            matches = re.findall(r'\d{17,20}', full_text)
+            if matches:
+                applicant_id = int(matches[0])
+
+        # 4. Busca pelo Avatar URL caso esteja no thumbnail
+        if not applicant_id and embed.thumbnail and embed.thumbnail.url:
+            avatar_matches = re.findall(r'/avatars/(\d{17,20})/', embed.thumbnail.url)
+            if avatar_matches:
+                applicant_id = int(avatar_matches[0])
+
+        # 5. Extração do Nome do Personagem
+        for field in embed.fields:
+            f_name = field.name.lower()
+            if any(k in f_name for k in ["nome de personagem", "personagem", "nome", "char", "ficha"]):
+                clean_val = field.value.replace("`", "").strip()
+                if clean_val:
+                    char_name = clean_val
+                    break
+
+        if not char_name or char_name == "Guarda":
+            m_obj = guild.get_member(applicant_id) if applicant_id else None
+            if m_obj:
+                char_name = m_obj.display_name
+
+        return applicant_id, char_name
 
     @discord.ui.button(label="Aprovar Alistamento", style=discord.ButtonStyle.success, emoji="✅", custom_id="guard_btn:approve")
     async def approve_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -68,25 +135,10 @@ class GuardApprovalView(discord.ui.View):
                 ephemeral=True
             )
 
-        # Localiza os dados do pedido a partir do embed da mensagem
         msg = interaction.message
-        if not msg.embeds:
-            return await interaction.followup.send(embed=error_embed("Erro", "Mensagem de alistamento inválida."), ephemeral=True)
-
-        embed = msg.embeds[0]
         guild = interaction.guild
 
-        # Procura o ID do usuário no footer ou nos campos do embed
-        applicant_id = None
-        for field in embed.fields:
-            if "Candidato" in field.name or "Recruta" in field.name:
-                # Extrai o ID do formato <@123456>
-                val = field.value
-                digits = "".join(filter(str.isdigit, val))
-                if digits:
-                    applicant_id = int(digits)
-                break
-
+        applicant_id, char_name = await self._extract_applicant_and_char(guild, msg)
         if not applicant_id:
             return await interaction.followup.send(embed=error_embed("Erro", "Não foi possível identificar o recruta deste pedido."), ephemeral=True)
 
@@ -94,13 +146,6 @@ class GuardApprovalView(discord.ui.View):
         settings = await db.get_guild_settings(guild.id) or {}
         role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
         role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
-
-        # Extrai o nome do personagem do embed
-        char_name = "Guarda"
-        for field in embed.fields:
-            if "Nome de Personagem" in field.name or "Personagem" in field.name:
-                char_name = field.value.replace("`", "").strip()
-                break
 
         # 1. Atribui os cargos de Guarda e Recruta da Guarda ao membro
         if applicant:
@@ -129,20 +174,22 @@ class GuardApprovalView(discord.ui.View):
             user_id=applicant_id,
             guild_id=guild.id,
             char_name=char_name,
-            rank_name="Recruta da Guarda",
+            rank_name="Recruta",
             notes=f"Alistamento aprovado por {interaction.user.name}"
         )
 
         # 4. Atualiza o status do Embed
+        embed = msg.embeds[0] if msg.embeds else None
         new_embed = discord.Embed(
             title="🛡️ Alistamento na Guarda: APROVADO! ✅",
             description=f"O pedido de alistamento foi **aprovado** pelo Capitão {interaction.user.mention}!",
             color=COLOR_SUCCESS,
             timestamp=discord.utils.utcnow()
         )
-        for field in embed.fields:
-            if "Status" not in field.name:
-                new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
+        if embed:
+            for field in embed.fields:
+                if "Status" not in field.name:
+                    new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
 
         new_embed.add_field(
             name="📌 Status Final",
@@ -158,7 +205,7 @@ class GuardApprovalView(discord.ui.View):
 
         await msg.edit(embed=new_embed, view=self)
 
-        # 5. Notifica o candidato por DM ou menção no canal
+        # 5. Notifica o candidato por DM
         if applicant:
             try:
                 dm_embed = success_embed(
@@ -190,32 +237,22 @@ class GuardApprovalView(discord.ui.View):
             )
 
         msg = interaction.message
-        if not msg.embeds:
-            return await interaction.followup.send(embed=error_embed("Erro", "Mensagem de alistamento inválida."), ephemeral=True)
-
-        embed = msg.embeds[0]
         guild = interaction.guild
 
-        applicant_id = None
-        for field in embed.fields:
-            if "Candidato" in field.name or "Recruta" in field.name:
-                val = field.value
-                digits = "".join(filter(str.isdigit, val))
-                if digits:
-                    applicant_id = int(digits)
-                break
-
+        applicant_id, char_name = await self._extract_applicant_and_char(guild, msg)
         applicant = guild.get_member(applicant_id) if applicant_id else None
 
+        embed = msg.embeds[0] if msg.embeds else None
         new_embed = discord.Embed(
             title="🛡️ Alistamento na Guarda: RECUSADO ❌",
             description=f"O pedido de alistamento foi **recusado** pelo Capitão {interaction.user.mention}.",
             color=COLOR_ERROR,
             timestamp=discord.utils.utcnow()
         )
-        for field in embed.fields:
-            if "Status" not in field.name:
-                new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
+        if embed:
+            for field in embed.fields:
+                if "Status" not in field.name:
+                    new_embed.add_field(name=field.name, value=field.value, inline=field.inline)
 
         new_embed.add_field(
             name="📌 Status Final",
@@ -228,7 +265,6 @@ class GuardApprovalView(discord.ui.View):
 
         await msg.edit(embed=new_embed, view=self)
 
-        # Notifica o candidato
         if applicant:
             try:
                 dm_embed = error_embed(
@@ -315,6 +351,8 @@ class ClassRegistrationModal(discord.ui.Modal):
 
             if member.display_avatar:
                 app_embed.set_thumbnail(url=member.display_avatar.url)
+
+            app_embed.set_footer(text=f"ID do Recruta: {member.id} • Riften Management Bot")
 
             view = GuardApprovalView()
             mention_str = role_capitao.mention if role_capitao else "⚔️ **Aos Capitães da Guarda:**"
