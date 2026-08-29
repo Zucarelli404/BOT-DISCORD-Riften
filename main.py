@@ -63,7 +63,7 @@ class RiftenBot(commands.Bot):
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
         from cogs.shops import MarketBoardView, OrderActionView
-        from cogs.guard_payroll import GuardHierarchyPanelView
+        from cogs.guard_payroll import GuardHierarchyPanelView, BarracksPanelView
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
         self.add_view(EventAttendanceView())
@@ -75,6 +75,7 @@ class RiftenBot(commands.Bot):
         self.add_view(MarketBoardView())
         self.add_view(OrderActionView(order_id=0, requester_id=0))
         self.add_view(GuardHierarchyPanelView())
+        self.add_view(BarracksPanelView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands

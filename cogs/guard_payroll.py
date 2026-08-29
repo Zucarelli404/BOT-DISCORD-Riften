@@ -12,7 +12,7 @@ Inclui painel fixo de canal com atualização automática periódica a cada 2 mi
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Tuple
 from datetime import datetime, timezone
 import zoneinfo
 from database.db import db
@@ -22,6 +22,54 @@ from config import (
     ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
     ROLE_ID_LORDE_COMANDANTE, ROLE_ID_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
+
+
+# ==============================================================================
+# CONSTANTES DAS FORTALEZAS DE RIFTEN
+# ==============================================================================
+FORTRESS_GREENWELL = "Fortaleza GreenWell"
+FORTRESS_MISTVEIL = "Fortaleza Mistveil"
+
+FORTRESS_COLORS = {
+    FORTRESS_GREENWELL: discord.Color.from_rgb(39, 174, 96),   # Verde Floresta / Esmeralda
+    FORTRESS_MISTVEIL: discord.Color.from_rgb(142, 68, 173),   # Roxo Névoa Real
+}
+
+FORTRESS_EMOJIS = {
+    FORTRESS_GREENWELL: "🌲",
+    FORTRESS_MISTVEIL: "🌫️",
+}
+
+
+async def get_or_create_fortress_roles(guild: discord.Guild) -> Tuple[Optional[discord.Role], Optional[discord.Role]]:
+    """Busca ou cria os cargos oficiais de 'Fortaleza GreenWell' e 'Fortaleza Mistveil' no Discord."""
+    role_gw = discord.utils.get(guild.roles, name=FORTRESS_GREENWELL)
+    if not role_gw:
+        try:
+            role_gw = await guild.create_role(
+                name=FORTRESS_GREENWELL,
+                color=FORTRESS_COLORS[FORTRESS_GREENWELL],
+                hoist=True,
+                mentionable=True,
+                reason="Criação automática da Guarnição Fortaleza GreenWell"
+            )
+        except discord.Forbidden:
+            pass
+
+    role_mv = discord.utils.get(guild.roles, name=FORTRESS_MISTVEIL)
+    if not role_mv:
+        try:
+            role_mv = await guild.create_role(
+                name=FORTRESS_MISTVEIL,
+                color=FORTRESS_COLORS[FORTRESS_MISTVEIL],
+                hoist=True,
+                mentionable=True,
+                reason="Criação automática da Guarnição Fortaleza Mistveil"
+            )
+        except discord.Forbidden:
+            pass
+
+    return role_gw, role_mv
 
 
 # ==============================================================================
@@ -511,6 +559,408 @@ class GuardHierarchyPanelView(discord.ui.View):
             pass
 
 
+# ==============================================================================
+# GERAÇÃO DO EMBED DO PAINEL DO QUARTEL (DIVISÃO DE FORTALEZAS)
+# ==============================================================================
+async def generate_barracks_embed(guild: discord.Guild) -> discord.Embed:
+    """Gera o Embed rico do Painel do Quartel com a divisão dos guardas pelas Fortalezas GreenWell e Mistveil."""
+    role_gw, role_mv = await get_or_create_fortress_roles(guild)
+    
+    # 1. Carrega todos os guardas com classificação militar oficial
+    db_members = await db.get_all_clan_members(guild.id)
+    settings = await db.get_guild_settings(guild.id) or {}
+    role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
+    role_capitao_id = settings.get("role_capitao_id") or ROLE_ID_CAPITAO
+
+    role_aliases = {
+        "recruta da guarda": "Recruta",
+        "recruta": "Recruta",
+        "guarda de riften": "Guarda",
+        "guarda": "Guarda",
+        "mestre de armas": "Mestre de Armas",
+        "mestre das armas": "Mestre de Armas",
+        "mestre de arma": "Mestre de Armas",
+        "capitão da guarda": "Capitão",
+        "capitão": "Capitão",
+        "capitao da guarda": "Capitão",
+        "capitao": "Capitão",
+        "alto-capitão": "Alto-Capitão",
+        "alto capitão": "Alto-Capitão",
+        "alto-capitao": "Alto-Capitão",
+        "alto capitao": "Alto-Capitão",
+        "comandante": "Comandante",
+        "comandante das fronteiras & caça": "Comandante",
+        "comandante das fronteiras e caça": "Comandante",
+        "comandante de divisão": "Comandante",
+        "comandante de divisao": "Comandante",
+        "comandante da guarda real": "Comandante da Guarda Real",
+        "guarda real": "Comandante da Guarda Real",
+        "comandante dos cavaleiros negros": "Comandante da Guarda Real",
+        "cavaleiros negros": "Comandante da Guarda Real",
+        "lorde comandante": "Lorde Comandante",
+        "lord comandante": "Lorde Comandante",
+    }
+
+    all_guards: Dict[int, Dict] = {}
+
+    for m in db_members:
+        raw_rank = m.get("rank_name", "").strip().lower()
+        if raw_rank in role_aliases:
+            canon_rank = role_aliases[raw_rank]
+            if canon_rank in ["Guarda", "Recruta"]:
+                days = get_service_days(m.get("joined_at"))
+                canon_rank = "Recruta" if days < 7 else "Guarda"
+
+            all_guards[m["user_id"]] = {
+                "user_id": m["user_id"],
+                "char_name": m.get("char_name", ""),
+                "rank_name": canon_rank,
+                "joined_at": m.get("joined_at")
+            }
+
+    target_members = set(guild.members)
+    for r_id in ROLE_ID_TO_RANK.keys():
+        r_obj = guild.get_role(r_id)
+        if r_obj:
+            for m in r_obj.members:
+                target_members.add(m)
+
+    for rank_item in GUARD_RANKS:
+        r_obj = discord.utils.get(guild.roles, name=rank_item["name"])
+        if r_obj:
+            for m in r_obj.members:
+                target_members.add(m)
+
+    for member in target_members:
+        if member.bot:
+            continue
+
+        matched_ranks = []
+        for r in member.roles:
+            if r.id in ROLE_ID_TO_RANK:
+                matched_ranks.append(get_guard_rank_info(ROLE_ID_TO_RANK[r.id]))
+
+        for r in member.roles:
+            if role_capitao_id and r.id == role_capitao_id:
+                matched_ranks.append(get_guard_rank_info("Capitão"))
+            elif role_guarda_id and r.id == role_guarda_id:
+                matched_ranks.append(get_guard_rank_info("Guarda"))
+
+        member_role_names = [r.name.lower() for r in member.roles]
+        for r_name in member_role_names:
+            if r_name in role_aliases:
+                matched_ranks.append(get_guard_rank_info(role_aliases[r_name]))
+
+        if matched_ranks:
+            best_rank = max(matched_ranks, key=lambda x: x["tier"])
+            matched_rank = best_rank["name"]
+
+            joined_time = member.joined_at
+            existing_db = next((m for m in db_members if m["user_id"] == member.id), None)
+            if existing_db and existing_db.get("joined_at"):
+                joined_time = existing_db["joined_at"]
+
+            if best_rank["tier"] <= 2:
+                days = get_service_days(joined_time)
+                if days < 7:
+                    matched_rank = "Recruta"
+                else:
+                    matched_rank = "Guarda"
+
+            existing = all_guards.get(member.id)
+            if not existing or get_guard_rank_info(existing.get("rank_name", ""))["tier"] <= best_rank["tier"]:
+                all_guards[member.id] = {
+                    "user_id": member.id,
+                    "char_name": member.display_name,
+                    "rank_name": matched_rank,
+                    "joined_at": joined_time
+                }
+
+    # 2. Divide os soldados entre as duas fortalezas
+    greenwell_soldiers = []
+    mistveil_soldiers = []
+    unassigned_soldiers = []
+
+    for g_id, g_data in all_guards.items():
+        member_obj = guild.get_member(g_id)
+        if not member_obj:
+            unassigned_soldiers.append(g_data)
+            continue
+
+        has_gw = role_gw and role_gw in member_obj.roles
+        has_mv = role_mv and role_mv in member_obj.roles
+
+        if has_gw and not has_mv:
+            greenwell_soldiers.append(g_data)
+        elif has_mv and not has_gw:
+            mistveil_soldiers.append(g_data)
+        elif has_gw and has_mv:
+            greenwell_soldiers.append(g_data)
+        else:
+            unassigned_soldiers.append(g_data)
+
+    # Ordena por patente (Tier maior primeiro)
+    greenwell_soldiers.sort(key=lambda x: get_guard_rank_info(x["rank_name"])["tier"], reverse=True)
+    mistveil_soldiers.sort(key=lambda x: get_guard_rank_info(x["rank_name"])["tier"], reverse=True)
+    unassigned_soldiers.sort(key=lambda x: get_guard_rank_info(x["rank_name"])["tier"], reverse=True)
+
+    total_guardas = len(all_guards)
+
+    embed = clan_embed(
+        "🏰 QUARTEL GENERAL DA GUARDA DE RIFTEN",
+        "**\"MURALHAS NÃO RECUAM. VIGILÂNCIA ETERNA.\"**\n"
+        "*Quadro operacional de alocação de tropas nas duas grandes fortalezas do feudo:*\n\n"
+        f"👥 **Contingente Total da Guarda:** `{total_guardas}` soldados\n"
+        f"🌲 **Fortaleza GreenWell:** `{len(greenwell_soldiers)}` combatentes\n"
+        f"🌫️ **Fortaleza Mistveil:** `{len(mistveil_soldiers)}` combatentes\n"
+        f"🛡️ **Aguardando Designação:** `{len(unassigned_soldiers)}` soldados\n"
+        f"───────────────────────────"
+    )
+
+    # Campo GreenWell
+    if greenwell_soldiers:
+        gw_lines = []
+        for s in greenwell_soldiers[:8]:
+            r_info = get_guard_rank_info(s["rank_name"])
+            gw_lines.append(f"• <@{s['user_id']}> — {r_info['emoji']} **{s['rank_name']}** (`{format_service_time(s.get('joined_at'))}`)")
+        if len(greenwell_soldiers) > 8:
+            gw_lines.append(f"*...e mais {len(greenwell_soldiers) - 8} soldados na muralha*")
+    else:
+        gw_lines = ["• *Nenhum soldado alocado nesta fortaleza.*"]
+
+    embed.add_field(
+        name=f"🌲 FORTALEZA GREENWELL ({len(greenwell_soldiers)})",
+        value=(
+            f"🛡️ **Tag Oficial:** {role_gw.mention if role_gw else '`Fortaleza GreenWell`'}\n"
+            f"📜 **Missão:** *Patrulha das rotas florestais, caça de fronteira e proteção externa de Riften.*\n\n"
+            + "\n".join(gw_lines)
+        ),
+        inline=False
+    )
+
+    # Campo Mistveil
+    if mistveil_soldiers:
+        mv_lines = []
+        for s in mistveil_soldiers[:8]:
+            r_info = get_guard_rank_info(s["rank_name"])
+            mv_lines.append(f"• <@{s['user_id']}> — {r_info['emoji']} **{s['rank_name']}** (`{format_service_time(s.get('joined_at'))}`)")
+        if len(mistveil_soldiers) > 8:
+            mv_lines.append(f"*...e mais {len(mistveil_soldiers) - 8} soldados na muralha*")
+    else:
+        mv_lines = ["• *Nenhum soldado alocado nesta fortaleza.*"]
+
+    embed.add_field(
+        name=f"🌫️ FORTALEZA MISTVEIL ({len(mistveil_soldiers)})",
+        value=(
+            f"🛡️ **Tag Oficial:** {role_mv.mention if role_mv else '`Fortaleza Mistveil`'}\n"
+            f"📜 **Missão:** *Bastião central, segurança do Trono, defesa dos portões internos e repressão pesada.*\n\n"
+            + "\n".join(mv_lines)
+        ),
+        inline=False
+    )
+
+    if unassigned_soldiers:
+        un_lines = [f"• <@{s['user_id']}> ({get_guard_rank_info(s['rank_name'])['emoji']} `{s['rank_name']}`)" for s in unassigned_soldiers[:6]]
+        if len(unassigned_soldiers) > 6:
+            un_lines.append(f"*...e mais {len(unassigned_soldiers) - 6} soldados*")
+        embed.add_field(
+            name=f"🛡️ AGUARDANDO DESIGNAÇÃO ({len(unassigned_soldiers)})",
+            value="\n".join(un_lines),
+            inline=False
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    embed.set_footer(text=f"🔄 Auto-sincronizado a cada 2 min • Última atualização: {now_utc.strftime('%H:%M:%S UTC')} • Caserna de Riften")
+    return embed
+
+
+# ==============================================================================
+# MODALS & VIEWS DO PAINEL DO QUARTEL
+# ==============================================================================
+class BarracksAssignModal(discord.ui.Modal, title="⚔️ Alocar Soldado na Fortaleza"):
+    def __init__(self):
+        super().__init__()
+
+    soldado = discord.ui.TextInput(
+        label="ID, Menção ou Nome do Soldado",
+        placeholder="Ex: @Soldado ou ID numérico do Discord",
+        min_length=2,
+        max_length=40,
+        required=True
+    )
+    fortaleza = discord.ui.TextInput(
+        label="Fortaleza (GreenWell ou Mistveil)",
+        placeholder="Digite GreenWell ou Mistveil",
+        min_length=4,
+        max_length=20,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+
+        val_s = self.soldado.value.strip()
+        val_f = self.fortaleza.value.strip().lower()
+
+        target_member = None
+        digits = "".join(filter(str.isdigit, val_s))
+        if digits:
+            target_member = guild.get_member(int(digits))
+        if not target_member:
+            clean_name = val_s.replace("@", "").lower()
+            for m in guild.members:
+                if m.name.lower() == clean_name or m.display_name.lower() == clean_name:
+                    target_member = m
+                    break
+
+        if not target_member or target_member.bot:
+            return await interaction.followup.send(
+                embed=error_embed("Soldado Inválido", "Não foi possível encontrar este membro no servidor."),
+                ephemeral=True
+            )
+
+        role_gw, role_mv = await get_or_create_fortress_roles(guild)
+        if not role_gw or not role_mv:
+            return await interaction.followup.send(
+                embed=error_embed("Erro de Cargos", "Não foi possível obter ou criar os cargos de fortaleza."),
+                ephemeral=True
+            )
+
+        if "green" in val_f or "well" in val_f:
+            chosen_role = role_gw
+            other_role = role_mv
+            fort_name = FORTRESS_GREENWELL
+            fort_emoji = "🌲"
+        elif "mist" in val_f or "veil" in val_f:
+            chosen_role = role_mv
+            other_role = role_gw
+            fort_name = FORTRESS_MISTVEIL
+            fort_emoji = "🌫️"
+        else:
+            return await interaction.followup.send(
+                embed=error_embed("Fortaleza Inválida", "Especifique **GreenWell** ou **Mistveil**."),
+                ephemeral=True
+            )
+
+        try:
+            if other_role and other_role in target_member.roles:
+                await target_member.remove_roles(other_role, reason=f"Transferência para {fort_name}")
+            if chosen_role and chosen_role not in target_member.roles:
+                await target_member.add_roles(chosen_role, reason=f"Alocação na {fort_name} por {interaction.user.name}")
+        except discord.Forbidden:
+            return await interaction.followup.send(
+                embed=error_embed("Permissão Insuficiente", "O bot não possui permissão para gerenciar os cargos deste membro."),
+                ephemeral=True
+            )
+
+        embed = success_embed(
+            "⚔️ Soldado Alocado com Sucesso!",
+            f"🎖️ **Soldado:** {target_member.mention} (`{target_member.display_name}`)\n"
+            f"{fort_emoji} **Guarnição:** **{fort_name}**\n"
+            f"👑 **Oficial Responsável:** {interaction.user.mention}"
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+class BarracksPanelView(discord.ui.View):
+    """View persistente do Painel do Quartel / Divisão de Fortalezas."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Fortaleza GreenWell", style=discord.ButtonStyle.success, emoji="🌲", custom_id="barracks:view_greenwell")
+    async def view_gw_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        role_gw, _ = await get_or_create_fortress_roles(guild)
+        members = role_gw.members if role_gw else []
+
+        embed = clan_embed(
+            "🌲 Guarnição da Fortaleza GreenWell",
+            f"Efetivo destacado na defesa das fronteiras e rotas de floresta:\n───────────────────────────\n"
+            f"👥 **Total:** `{len(members)}` soldados\n\n"
+            + ("\n".join(f"• {m.mention} (`{m.display_name}`)" for m in members[:25]) if members else "*Nenhum soldado destacado nesta guarnição.*")
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @discord.ui.button(label="Fortaleza Mistveil", style=discord.ButtonStyle.primary, emoji="🌫️", custom_id="barracks:view_mistveil")
+    async def view_mv_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        _, role_mv = await get_or_create_fortress_roles(guild)
+        members = role_mv.members if role_mv else []
+
+        embed = clan_embed(
+            "🌫️ Guarnição da Fortaleza Mistveil",
+            f"Efetivo destacado no bastião central e segurança do Trono:\n───────────────────────────\n"
+            f"👥 **Total:** `{len(members)}` soldados\n\n"
+            + ("\n".join(f"• {m.mention} (`{m.display_name}`)" for m in members[:25]) if members else "*Nenhum soldado destacado nesta guarnição.*")
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @discord.ui.button(label="Minha Fortaleza", style=discord.ButtonStyle.secondary, emoji="🪖", custom_id="barracks:my_fortress")
+    async def my_fortress_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        member = interaction.user
+
+        role_gw, role_mv = await get_or_create_fortress_roles(guild)
+        has_gw = role_gw and role_gw in member.roles
+        has_mv = role_mv and role_mv in member.roles
+
+        if has_gw:
+            status = "🌲 **Fortaleza GreenWell** *(Fronteiras & Caça)*"
+        elif has_mv:
+            status = "🌫️ **Fortaleza Mistveil** *(Bastião Central & Trono)*"
+        else:
+            status = "🛡️ *Não alocado em nenhuma fortaleza ainda.*"
+
+        embed = clan_embed(
+            "🪖 Sua Alocação Militar no Quartel",
+            f"👤 **Soldado:** {member.mention}\n"
+            f"🏰 **Fortaleza Atual:** {status}\n\n"
+            f"*(Caso precise de transferência de guarnição, consulte um Capitão ou Comandante)*"
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @discord.ui.button(label="Alocar Soldado", style=discord.ButtonStyle.secondary, emoji="⚔️", custom_id="barracks:assign_btn")
+    async def assign_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        officer_names = {
+            "lorde comandante", "lord comandante", "comandante da guarda real",
+            "guarda real", "comandante", "alto-capitão", "alto capitão",
+            "capitão", "capitao", "mestre de armas", "mestre das armas"
+        }
+        user_roles = {r.name.lower() for r in interaction.user.roles}
+        officer_ids = {
+            ROLE_ID_LORDE_COMANDANTE, ROLE_ID_GUARDA_REAL, ROLE_ID_COMANDANTE,
+            ROLE_ID_CAPITAO_REAL, ROLE_ID_CAPITAO, ROLE_ID_MESTRE_DE_ARMAS
+        }
+        user_ids = {r.id for r in interaction.user.roles}
+
+        is_officer = interaction.user.guild_permissions.administrator or bool(officer_ids.intersection(user_ids)) or bool(officer_names.intersection(user_roles))
+        if not is_officer:
+            return await interaction.response.send_message("❌ Apenas Oficiais e Capitães da Guarda podem alocar soldados nas fortalezas.", ephemeral=True)
+
+        await interaction.response.send_modal(BarracksAssignModal())
+
+    @discord.ui.button(label="Atualizar Quartel", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="barracks:refresh")
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
+        embed = await generate_barracks_embed(interaction.guild)
+        try:
+            await interaction.message.edit(embed=embed, view=self)
+            await interaction.followup.send("✅ Painel do Quartel atualizado com sucesso!", ephemeral=True)
+        except Exception as e:
+            try:
+                await interaction.followup.send(f"❌ Erro ao atualizar mensagem: {e}", ephemeral=True)
+            except Exception:
+                pass
+
+
 class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     """Módulo oficial de hierarquia, tempo de serviço, promoções e soldos da Guarda de Riften."""
 
@@ -524,21 +974,41 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         self.update_fixed_hierarchy_panels_loop.cancel()
 
     async def _refresh_guild_panel(self, guild: discord.Guild):
-        """Atualiza a mensagem fixa do painel de hierarquia deste servidor imediatamente."""
+        """Atualiza as mensagens fixas dos painéis de hierarquia e quartel deste servidor imediatamente."""
         try:
             settings = await db.get_guild_settings(guild.id)
             if not settings:
                 return
+
+            # 1. Painel de Hierarquia
             chan_id = settings.get("guard_hierarchy_channel_id")
             msg_id = settings.get("guard_hierarchy_message_id")
             if chan_id and msg_id:
                 channel = guild.get_channel(chan_id)
                 if channel:
-                    msg = await channel.fetch_message(msg_id)
-                    if msg:
-                        embed = await generate_hierarchy_embed(guild)
-                        view = GuardHierarchyPanelView()
-                        await msg.edit(embed=embed, view=view)
+                    try:
+                        msg = await channel.fetch_message(msg_id)
+                        if msg:
+                            embed = await generate_hierarchy_embed(guild)
+                            view = GuardHierarchyPanelView()
+                            await msg.edit(embed=embed, view=view)
+                    except Exception:
+                        pass
+
+            # 2. Painel do Quartel (Fortalezas)
+            b_chan_id = settings.get("guard_barracks_channel_id")
+            b_msg_id = settings.get("guard_barracks_message_id")
+            if b_chan_id and b_msg_id:
+                b_channel = guild.get_channel(b_chan_id)
+                if b_channel:
+                    try:
+                        b_msg = await b_channel.fetch_message(b_msg_id)
+                        if b_msg:
+                            b_embed = await generate_barracks_embed(guild)
+                            b_view = BarracksPanelView()
+                            await b_msg.edit(embed=b_embed, view=b_view)
+                    except Exception:
+                        pass
         except Exception:
             pass
 
@@ -637,34 +1107,47 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     # ----------------------------------------------------
     @tasks.loop(minutes=2)
     async def update_fixed_hierarchy_panels_loop(self):
-        """Atualiza automaticamente os painéis fixos de hierarquia a cada 2 minutos."""
+        """Atualiza automaticamente os painéis fixos de hierarquia e quartel a cada 2 minutos."""
         try:
+            # 1. Painéis de Hierarquia
             panels = await db.get_guard_hierarchy_panels()
-            if not panels:
-                return
+            if panels:
+                for p in panels:
+                    guild = self.bot.get_guild(p["guild_id"])
+                    if not guild:
+                        continue
+                    channel = guild.get_channel(p["guard_hierarchy_channel_id"])
+                    if not channel:
+                        continue
+                    try:
+                        message = await channel.fetch_message(p["guard_hierarchy_message_id"])
+                        if message:
+                            new_embed = await generate_hierarchy_embed(guild)
+                            view = GuardHierarchyPanelView()
+                            await message.edit(embed=new_embed, view=view)
+                    except Exception:
+                        pass
 
-            for p in panels:
-                guild = self.bot.get_guild(p["guild_id"])
-                if not guild:
-                    continue
-
-                channel = guild.get_channel(p["guard_hierarchy_channel_id"])
-                if not channel:
-                    continue
-
-                try:
-                    message = await channel.fetch_message(p["guard_hierarchy_message_id"])
-                    if message:
-                        new_embed = await generate_hierarchy_embed(guild)
-                        view = GuardHierarchyPanelView()
-                        await message.edit(embed=new_embed, view=view)
-                except discord.NotFound:
-                    pass
-                except Exception as e:
-                    print(f"[Aviso] Falha ao atualizar painel fixo de hierarquia no canal {channel.id}: {e}")
-
+            # 2. Painéis do Quartel (Fortalezas)
+            b_panels = await db.get_guard_barracks_panels()
+            if b_panels:
+                for bp in b_panels:
+                    guild = self.bot.get_guild(bp["guild_id"])
+                    if not guild:
+                        continue
+                    channel = guild.get_channel(bp["guard_barracks_channel_id"])
+                    if not channel:
+                        continue
+                    try:
+                        message = await channel.fetch_message(bp["guard_barracks_message_id"])
+                        if message:
+                            new_embed = await generate_barracks_embed(guild)
+                            view = BarracksPanelView()
+                            await message.edit(embed=new_embed, view=view)
+                    except Exception:
+                        pass
         except Exception as e:
-            print(f"[Aviso] Erro no loop de atualização do painel de hierarquia: {e}")
+            print(f"[Aviso] Erro no loop de atualização de painéis militares: {e}")
 
     @update_fixed_hierarchy_panels_loop.before_loop
     async def before_hierarchy_loop(self):
@@ -768,6 +1251,105 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
                 embed=error_embed("Permissão Insuficiente", f"O bot não possui permissão para enviar mensagens em {target_channel.mention}."),
                 ephemeral=True
             )
+
+    # ----------------------------------------------------
+    # COMANDO: PUBLICAR PAINEL DO QUARTEL (DIVISÃO DE FORTALEZAS)
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="painel_quartel",
+        description="[Admin/Capitão] Publica o Painel Oficial do Quartel com a divisão dos guardas por Fortaleza."
+    )
+    @app_commands.describe(canal="Canal onde o painel do quartel militar será fixado")
+    async def painel_quartel(self, interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None):
+        await interaction.response.defer(ephemeral=True)
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas Administradores ou Oficiais Superiores podem fixar o painel do quartel."),
+                ephemeral=True
+            )
+
+        target_channel = canal or interaction.channel
+        embed = await generate_barracks_embed(interaction.guild)
+        view = BarracksPanelView()
+
+        try:
+            msg = await target_channel.send(embed=embed, view=view)
+            await db.set_guard_barracks_panel(interaction.guild_id, target_channel.id, msg.id)
+
+            await interaction.followup.send(
+                embed=success_embed(
+                    "Painel do Quartel Publicado! 🏰",
+                    f"✅ O painel de divisão militar da **Fortaleza GreenWell** e **Fortaleza Mistveil** foi postado em {target_channel.mention}!\n\n"
+                    f"⏱️ **Ciclo de Atualização:** Automático a cada **2 minutos**.\n"
+                    f"🔄 Membros e oficiais podem usar os botões interativos para visualizar e gerenciar o contingente."
+                ),
+                ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                embed=error_embed("Permissão Insuficiente", f"O bot não possui permissão para enviar mensagens em {target_channel.mention}."),
+                ephemeral=True
+            )
+
+    # ----------------------------------------------------
+    # COMANDO: ALOCAR / TRANSFERIR GUARDA DE FORTALEZA
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="guarda_alocar_fortaleza",
+        description="[Oficial] Aloca ou transfere um guarda para a Fortaleza GreenWell ou Fortaleza Mistveil."
+    )
+    @app_commands.describe(
+        membro="Soldado a ser alocado",
+        fortaleza="Fortaleza de destino da guarnição"
+    )
+    @app_commands.choices(
+        fortaleza=[
+            app_commands.Choice(name="🌲 Fortaleza GreenWell (Fronteiras & Caça)", value="Fortaleza GreenWell"),
+            app_commands.Choice(name="🌫️ Fortaleza Mistveil (Bastião Central & Trono)", value="Fortaleza Mistveil")
+        ]
+    )
+    async def guarda_alocar_fortaleza(
+        self,
+        interaction: discord.Interaction,
+        membro: discord.Member,
+        fortaleza: app_commands.Choice[str]
+    ):
+        await interaction.response.defer(ephemeral=False)
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas Administradores ou Oficiais Superiores podem alocar soldados em fortalezas."),
+                ephemeral=True
+            )
+
+        guild = interaction.guild
+        role_gw, role_mv = await get_or_create_fortress_roles(guild)
+
+        target_role = role_gw if fortaleza.value == FORTRESS_GREENWELL else role_mv
+        other_role = role_mv if fortaleza.value == FORTRESS_GREENWELL else role_gw
+        f_emoji = FORTRESS_EMOJIS.get(fortaleza.value, "🏰")
+
+        try:
+            if other_role and other_role in membro.roles:
+                await membro.remove_roles(other_role, reason=f"Transferência para {fortaleza.value}")
+            if target_role and target_role not in membro.roles:
+                await membro.add_roles(target_role, reason=f"Alocado na {fortaleza.value} por {interaction.user.name}")
+        except discord.Forbidden:
+            return await interaction.followup.send(
+                embed=error_embed("Permissão Insuficiente", "O bot não possui permissão para gerenciar os cargos deste soldado."),
+                ephemeral=True
+            )
+
+        embed = success_embed(
+            "⚔️ Soldado Alocado com Sucesso!",
+            f"🎖️ **Soldado:** {membro.mention} (`{membro.display_name}`)\n"
+            f"{f_emoji} **Guarnição:** **{fortaleza.value}**\n"
+            f"🛡️ **Tag Oficial:** {target_role.mention if target_role else '`Configurada`'}\n"
+            f"👑 **Oficial Responsável:** {interaction.user.mention}"
+        )
+        await interaction.followup.send(embed=embed)
+        await self._refresh_guild_panel(guild)
 
     # ----------------------------------------------------
     # CRIAÇÃO AUTOMÁTICA DOS CARGOS OFICIAIS
