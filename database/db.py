@@ -284,6 +284,11 @@ class Database:
                 CREATE TABLE IF NOT EXISTS member_professions (
                     user_id INTEGER,
                     guild_id INTEGER,
+                    char_name TEXT DEFAULT '',
+                    profession TEXT DEFAULT '',
+                    category TEXT DEFAULT '',
+                    level TEXT DEFAULT 'Novato',
+                    lore TEXT DEFAULT '',
                     gathering_prof TEXT DEFAULT '',
                     gathering_level TEXT DEFAULT 'Novato',
                     crafting_prof TEXT DEFAULT '',
@@ -293,6 +298,12 @@ class Database:
                     PRIMARY KEY (user_id, guild_id)
                 );
             """)
+
+            for col in ["char_name", "profession", "category", "level", "lore"]:
+                try:
+                    await db.execute(f"ALTER TABLE member_professions ADD COLUMN {col} TEXT DEFAULT '';")
+                except Exception:
+                    pass
 
             await db.commit()
 
@@ -1121,47 +1132,46 @@ class Database:
     # ==========================================
     # MÉTODOS: PROFISSÕES & NÍVEIS DE MAESTRIA
     # ==========================================
-    async def set_member_profession(self, user_id: int, guild_id: int, prof_type: str, prof_name: str):
-        """Define ou atualiza a profissão (gathering ou crafting) de um membro."""
-        col = "gathering_prof" if prof_type == "gathering" else "crafting_prof"
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(f"""
-                INSERT INTO member_professions (user_id, guild_id, {col})
-                VALUES (?, ?, ?)
-                ON CONFLICT(user_id, guild_id) DO UPDATE SET
-                    {col} = excluded.{col},
-                    updated_at = CURRENT_TIMESTAMP;
-            """, (user_id, guild_id, prof_name))
-            await db.commit()
-
-    async def set_member_profession_level(self, user_id: int, guild_id: int, prof_type: str, level_name: str):
-        """Define o nível de maestria (Novato, Aprendiz, etc.) da profissão de um membro."""
-        col = "gathering_level" if prof_type == "gathering" else "crafting_level"
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(f"""
-                INSERT INTO member_professions (user_id, guild_id, {col})
-                VALUES (?, ?, ?)
-                ON CONFLICT(user_id, guild_id) DO UPDATE SET
-                    {col} = excluded.{col},
-                    updated_at = CURRENT_TIMESTAMP;
-            """, (user_id, guild_id, level_name))
-            await db.commit()
-
-    async def set_member_both_levels(self, user_id: int, guild_id: int, level_name: str):
-        """Atualiza o nível de maestria geral para ambas as profissões do membro."""
+    async def set_player_profession(self, user_id: int, guild_id: int, profession: str, category: str, char_name: str = ""):
+        """Define a profissão única ativa do jogador (troca anterior caso exista)."""
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute("""
-                INSERT INTO member_professions (user_id, guild_id, gathering_level, crafting_level)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO member_professions (user_id, guild_id, char_name, profession, category)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(user_id, guild_id) DO UPDATE SET
-                    gathering_level = excluded.gathering_level,
-                    crafting_level = excluded.crafting_level,
+                    profession = excluded.profession,
+                    category = excluded.category,
+                    char_name = CASE WHEN excluded.char_name != '' THEN excluded.char_name ELSE member_professions.char_name END,
                     updated_at = CURRENT_TIMESTAMP;
-            """, (user_id, guild_id, level_name, level_name))
+            """, (user_id, guild_id, char_name, profession, category))
             await db.commit()
 
-    async def get_member_professions(self, user_id: int, guild_id: int) -> Optional[Dict[str, Any]]:
-        """Retorna os dados completos das profissões e níveis do membro."""
+    async def set_player_level(self, user_id: int, guild_id: int, level: str):
+        """Define o nível de maestria vinculado à profissão do jogador."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                INSERT INTO member_professions (user_id, guild_id, level)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    level = excluded.level,
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, level))
+            await db.commit()
+
+    async def set_player_lore(self, user_id: int, guild_id: int, lore: str):
+        """Define ou atualiza a história/lore do personagem."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                INSERT INTO member_professions (user_id, guild_id, lore)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    lore = excluded.lore,
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, lore))
+            await db.commit()
+
+    async def get_player_profession(self, user_id: int, guild_id: int) -> Optional[Dict[str, Any]]:
+        """Retorna a ficha profissional completa do jogador."""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute("""
@@ -1169,6 +1179,20 @@ class Database:
             """, (user_id, guild_id))
             row = await cursor.fetchone()
             return dict(row) if row else None
+
+    # Métodos de compatibilidade
+    async def set_member_profession(self, user_id: int, guild_id: int, prof_type: str, prof_name: str):
+        cat = "Coleta" if prof_type == "gathering" else "Artesanato"
+        await self.set_player_profession(user_id, guild_id, prof_name, cat)
+
+    async def set_member_profession_level(self, user_id: int, guild_id: int, prof_type: str, level_name: str):
+        await self.set_player_level(user_id, guild_id, level_name)
+
+    async def set_member_both_levels(self, user_id: int, guild_id: int, level_name: str):
+        await self.set_player_level(user_id, guild_id, level_name)
+
+    async def get_member_professions(self, user_id: int, guild_id: int) -> Optional[Dict[str, Any]]:
+        return await self.get_player_profession(user_id, guild_id)
 
 
 # Instância global do banco de dados

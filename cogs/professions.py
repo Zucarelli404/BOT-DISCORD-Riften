@@ -1,7 +1,9 @@
 """
-Cog de Gestão de Profissões (Coleta & Artesanato) e Níveis de Maestria para o Bot Riften.
-Níveis: Novato, Aprendiz, Adepto, Especialista, Mestre.
-Inclui Ficha Profissional do Cidadão e Seletor Interativo de Níveis de Maestria.
+Cog de Gestão de Profissões e Níveis de Maestria para o Bot Riften.
+Regra Oficial:
+- Cada jogador possui 1 ÚNICA PROFISSÃO ativa por vez (podendo trocar no futuro).
+- O Nível de Maestria (Novato, Aprendiz, Adepto, Especialista, Mestre) é vinculado ao trabalho.
+- A Ficha Profissional contém: Nome / Profissão / Maestria / Lore (Opcional).
 """
 
 import discord
@@ -13,35 +15,38 @@ from utils.embeds import success_embed, error_embed, base_embed, clan_embed, war
 from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_CLAN, COLOR_WARNING
 
 
-# Definições completas das Profissões conforme as imagens oficiais de Riften
+# Lista Oficial de Profissões de Riften
 GATHERING_PROFESSIONS = [
-    {"name": "Minerador", "emoji": "⛏️", "desc": "Extração de minérios brutos e pedras preciosas"},
-    {"name": "Pescador", "emoji": "🎣", "desc": "Pesca em lagos e rios para abastecer os cozinheiros"},
-    {"name": "Artesão", "emoji": "🎨", "desc": "Coleta e confecção de matérias-primas artísticas"},
-    {"name": "Caçador", "emoji": "🏹", "desc": "Caça de animais selvagens, peles e carnes"},
-    {"name": "Herbalista", "emoji": "🌿", "desc": "Colheita de ervas raras, raízes e plantas alquímicas"},
-    {"name": "Lenhador", "emoji": "🪓", "desc": "Corte de madeira e troncos para os carpinteiros"},
-    {"name": "Fazendeiro", "emoji": "🌾", "desc": "Cultivo de grãos, colheita e produtos agrícolas"},
+    {"name": "Minerador", "emoji": "⛏️", "desc": "Extração de minérios brutos e pedras preciosas", "cat": "Coleta"},
+    {"name": "Pescador", "emoji": "🎣", "desc": "Pesca em lagos e rios para abastecer a cidade", "cat": "Coleta"},
+    {"name": "Artesão", "emoji": "🎨", "desc": "Coleta e confecção de matérias-primas artísticas", "cat": "Coleta"},
+    {"name": "Caçador", "emoji": "🏹", "desc": "Caça de animais selvagens, peles e carnes", "cat": "Coleta"},
+    {"name": "Herbalista", "emoji": "🌿", "desc": "Colheita de ervas raras, raízes e plantas alquímicas", "cat": "Coleta"},
+    {"name": "Lenhador", "emoji": "🪓", "desc": "Corte de madeira e troncos para construções", "cat": "Coleta"},
+    {"name": "Fazendeiro", "emoji": "🌾", "desc": "Cultivo de grãos, colheita e produtos agrícolas", "cat": "Coleta"},
 ]
 
 CRAFTING_PROFESSIONS = [
-    {"name": "Ferreiro-Armeiro", "emoji": "🛡️", "desc": "Forja armaduras pesadas, escudos e proteções"},
-    {"name": "Ferreiro-Armamentista", "emoji": "⚔️", "desc": "Forja espadas, machados, arcos e armas letais"},
-    {"name": "Joalheiro", "emoji": "💍", "desc": "Lapidação de joias, amuletos e anéis mágicos"},
-    {"name": "Alfaiate-Curtidor", "emoji": "🧵", "desc": "Trabalho em couro, tecidos nobres e vestes"},
-    {"name": "Carpinteiro", "emoji": "🪵", "desc": "Móveis, fortificações de madeira e reparos"},
-    {"name": "Cervejeiro", "emoji": "🍺", "desc": "Produção de hidromel, cervejas e bebidas de taverna"},
-    {"name": "Cozinheiro", "emoji": "🍲", "desc": "Preparo de refeições nutritivas e banquetes"},
-    {"name": "Alquimista", "emoji": "🧪", "desc": "Destilação de poções de cura, vigor e venenos"},
+    {"name": "Ferreiro-Armeiro", "emoji": "🛡️", "desc": "Forja armaduras pesadas, escudos e proteções", "cat": "Artesanato"},
+    {"name": "Ferreiro-Armamentista", "emoji": "⚔️", "desc": "Forja espadas, machados e armas letais", "cat": "Artesanato"},
+    {"name": "Joalheiro", "emoji": "💍", "desc": "Lapidação de joias, amuletos e anéis mágicos", "cat": "Artesanato"},
+    {"name": "Alfaiate-Curtidor", "emoji": "🧵", "desc": "Trabalho em couro, tecidos nobres e vestes", "cat": "Artesanato"},
+    {"name": "Carpinteiro", "emoji": "🪵", "desc": "Móveis, fortificações de madeira e reparos", "cat": "Artesanato"},
+    {"name": "Cervejeiro", "emoji": "🍺", "desc": "Produção de hidromel e bebidas de taverna", "cat": "Artesanato"},
+    {"name": "Cozinheiro", "emoji": "🍲", "desc": "Preparo de refeições nutritivas e banquetes", "cat": "Artesanato"},
+    {"name": "Alquimista", "emoji": "🧪", "desc": "Destilação de poções de cura, vigor e venenos", "cat": "Artesanato"},
 ]
 
-# Níveis de Maestria Profissional
+ALL_PROFESSIONS = GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS
+ALL_PROF_NAMES = [p["name"] for p in ALL_PROFESSIONS]
+
+# Níveis de Maestria Profissional (1 a 5)
 PROFESSION_LEVELS = [
-    {"name": "Novato", "emoji": "⚪", "rank": 1, "bar": "▰▱▱▱▱", "color": discord.Color.from_rgb(189, 195, 199)},
-    {"name": "Aprendiz", "emoji": "🟢", "rank": 2, "bar": "▰▰▱▱▱", "color": discord.Color.from_rgb(46, 204, 113)},
-    {"name": "Adepto", "emoji": "🔵", "rank": 3, "bar": "▰▰▰▱▱", "color": discord.Color.from_rgb(52, 152, 219)},
-    {"name": "Especialista", "emoji": "🟣", "rank": 4, "bar": "▰▰▰▰▱", "color": discord.Color.from_rgb(155, 89, 182)},
-    {"name": "Mestre", "emoji": "🟡", "rank": 5, "bar": "▰▰▰▰▰", "color": discord.Color.from_rgb(241, 196, 15)},
+    {"name": "Novato", "emoji": "⚪", "rank": 1, "bar": "▰▱▱▱▱", "color": discord.Color.from_rgb(189, 195, 199), "desc": "Iniciante na profissão"},
+    {"name": "Aprendiz", "emoji": "🟢", "rank": 2, "bar": "▰▰▱▱▱", "color": discord.Color.from_rgb(46, 204, 113), "desc": "Domina as técnicas básicas"},
+    {"name": "Adepto", "emoji": "🔵", "rank": 3, "bar": "▰▰▰▱▱", "color": discord.Color.from_rgb(52, 152, 219), "desc": "Profissional competente e regular"},
+    {"name": "Especialista", "emoji": "🟣", "rank": 4, "bar": "▰▰▰▰▱", "color": discord.Color.from_rgb(155, 89, 182), "desc": "Alta habilidade e peças refinadas"},
+    {"name": "Mestre", "emoji": "🟡", "rank": 5, "bar": "▰▰▰▰▰", "color": discord.Color.from_rgb(241, 196, 15), "desc": "Autoridade máxima no ofício"},
 ]
 
 LEVEL_NAMES = [lvl["name"] for lvl in PROFESSION_LEVELS]
@@ -55,103 +60,185 @@ def get_level_info(level_name: str) -> Dict:
     return PROFESSION_LEVELS[0]
 
 
-def get_profession_emoji(prof_name: str) -> str:
-    """Retorna o emoji associado a uma profissão de coleta ou artesanato."""
-    for p in GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS:
+def get_profession_info(prof_name: str) -> Dict:
+    """Retorna metadados da profissão."""
+    for p in ALL_PROFESSIONS:
         if p["name"].lower() == (prof_name or "").lower():
-            return p["emoji"]
-    return "⚒️"
+            return p
+    return {"name": prof_name or "Nenhuma", "emoji": "⚒️", "desc": "Ofício livre", "cat": "Geral"}
 
 
-async def sync_member_level_roles(guild: discord.Guild, member: discord.Member, highest_level: str):
-    """Sincroniza os cargos de nível (Novato, Aprendiz, etc.) no Discord."""
-    level_role_names = set(LEVEL_NAMES)
-    
-    # 1. Remove outros cargos de nível que o membro possua
-    to_remove = [r for r in member.roles if r.name in level_role_names and r.name != highest_level]
-    if to_remove:
+async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.Member, new_prof: str, level_name: str):
+    """Sincroniza os cargos da profissão única e do nível de maestria no Discord."""
+    # 1. Remove qualquer outro cargo de profissão antigo
+    to_remove_profs = [r for r in member.roles if r.name in ALL_PROF_NAMES and r.name != new_prof]
+    if to_remove_profs:
         try:
-            await member.remove_roles(*to_remove, reason="Atualização de nível de profissão")
+            await member.remove_roles(*to_remove_profs, reason="Troca de profissão ativa")
         except discord.Forbidden:
             pass
 
-    # 2. Adiciona o cargo do nível correto
-    target_role = discord.utils.get(guild.roles, name=highest_level)
-    if target_role and target_role not in member.roles:
+    # 2. Adiciona o cargo da nova profissão
+    target_prof_role = discord.utils.get(guild.roles, name=new_prof)
+    if target_prof_role and target_prof_role not in member.roles:
         try:
-            await member.add_roles(target_role, reason="Atribuição de nível de profissão")
+            await member.add_roles(target_prof_role, reason="Atribuição de profissão ativa")
+        except discord.Forbidden:
+            pass
+
+    # 3. Remove outros cargos de nível e adiciona o atual
+    to_remove_levels = [r for r in member.roles if r.name in set(LEVEL_NAMES) and r.name != level_name]
+    if to_remove_levels:
+        try:
+            await member.remove_roles(*to_remove_levels, reason="Atualização de nível de maestria")
+        except discord.Forbidden:
+            pass
+
+    target_lvl_role = discord.utils.get(guild.roles, name=level_name)
+    if target_lvl_role and target_lvl_role not in member.roles:
+        try:
+            await member.add_roles(target_lvl_role, reason="Atribuição de nível de maestria")
         except discord.Forbidden:
             pass
 
 
 async def build_character_sheet_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
-    """Gera o Embed rico da Ficha Profissional e Cidadã do membro."""
-    prof_data = await db.get_member_professions(member.id, guild.id) or {}
-    g_prof = prof_data.get("gathering_prof") or "Nenhuma declarada"
-    g_lvl = prof_data.get("gathering_level") or "Novato"
-    c_prof = prof_data.get("crafting_prof") or "Nenhuma declarada"
-    c_lvl = prof_data.get("crafting_level") or "Novato"
+    """Gera o Embed rico da Ficha Oficial do Cidadão: Nome / Profissão / Maestria / Lore."""
+    prof_data = await db.get_player_profession(member.id, guild.id) or {}
+    
+    char_name = prof_data.get("char_name") or member.display_name
+    profession = prof_data.get("profession") or "Nenhuma declarada"
+    category = prof_data.get("category") or ("Coleta" if any(p["name"] == profession for p in GATHERING_PROFESSIONS) else "Artesanato")
+    level = prof_data.get("level") or "Novato"
+    lore = prof_data.get("lore") or ""
 
-    g_info = get_level_info(g_lvl)
-    c_info = get_level_info(c_lvl)
+    p_info = get_profession_info(profession)
+    l_info = get_level_info(level)
 
     clan_data = await db.get_user_clan(member.id, guild.id)
-    clan_name = clan_data["name"] if clan_data else "Nenhum (Independente)"
-
-    # Empregos ativos em comércios
-    jobs = await db.get_user_jobs(guild.id, member.id)
-    jobs_text = []
-    if jobs:
-        for j in jobs:
-            jobs_text.append(f"• **{j['shop_name']}** ({j['shop_category']}) — `{j['role_title']}` (💵 {j['wage_per_shift']:,} m/turno)")
-    else:
-        jobs_text.append("*Nenhum emprego em loja registrado.*")
+    clan_name = clan_data["name"] if clan_data else None
 
     embed = clan_embed(
-        f"📜 Ficha Profissional — {member.display_name}",
-        f"Registro oficial de ofícios, especialidades e maestrias do cidadão em Riften:\n───────────────────────────"
+        f"📜 Ficha de Personagem — {char_name}",
+        f"Registro oficial de cidadania e maestria profissional em Riften:\n───────────────────────────"
     )
 
+    # 1. Nome
     embed.add_field(
-        name="🌿 Profissão de Coleta",
-        value=(
-            f"**Ofício:** {get_profession_emoji(g_prof)} `{g_prof}`\n"
-            f"**Maestria:** {g_info['emoji']} **{g_info['name']}** `{g_info['bar']}`"
-        ),
-        inline=True
-    )
-
-    embed.add_field(
-        name="🔨 Profissão de Artesanato",
-        value=(
-            f"**Ofício:** {get_profession_emoji(c_prof)} `{c_prof}`\n"
-            f"**Maestria:** {c_info['emoji']} **{c_info['name']}** `{c_info['bar']}`"
-        ),
-        inline=True
-    )
-
-    embed.add_field(
-        name="🏛️ Casa Nobre / Clã",
-        value=f"👑 `{clan_name}`",
+        name="👤 Nome do Cidadão",
+        value=f"{member.mention} (`{char_name}`)" + (f"\n👑 **Casa:** `{clan_name}`" if clan_name else ""),
         inline=False
     )
 
+    # 2. Profissão
+    if profession and profession != "Nenhuma declarada":
+        prof_display = f"{p_info['emoji']} **{profession}** `[{category}]`\n📝 *{p_info['desc']}*"
+    else:
+        prof_display = "❌ *Nenhuma profissão selecionada ainda.*\n👉 *Escolha uma profissão nos menus do painel!*"
+    
+    embed.add_field(name="⚒️ Profissão Única", value=prof_display, inline=False)
+
+    # 3. Maestria
     embed.add_field(
-        name="🏪 Empregos em Comércios de Riften",
-        value="\n".join(jobs_text),
+        name="⭐ Nível de Maestria",
+        value=(
+            f"{l_info['emoji']} **{l_info['name']}** (Grau {l_info['rank']}/5)\n"
+            f"📊 Progresso: `{l_info['bar']}`\n"
+            f"📖 *{l_info['desc']}*"
+        ),
         inline=False
     )
+
+    # 4. Lore (Opcional)
+    if lore.strip():
+        embed.add_field(name="📜 História & Lore do Personagem", value=f"*{lore}*", inline=False)
+    else:
+        embed.add_field(
+            name="📜 História & Lore (Opcional)",
+            value="*Nenhuma história registrada ainda.*\n*Clique no botão **✍️ Editar Lore** abaixo para registrar o passado do seu personagem!*",
+            inline=False
+        )
 
     if member.display_avatar:
         embed.set_thumbnail(url=member.display_avatar.url)
 
-    embed.set_footer(text="Riften • Livro Oficial de Mestres & Artesãos")
+    embed.set_footer(text="Riften • Livro Oficial de Cidadãos & Mestres")
     return embed
 
 
 # ==============================================================================
-# SELECT MENUS & INTERACTIVE VIEWS
+# MODAL PARA EDITAR A LORE DO PERSONAGEM
 # ==============================================================================
+class LoreEditModal(discord.ui.Modal, title="História & Lore do Personagem"):
+    lore_input = discord.ui.TextInput(
+        label="História / Passado do Personagem",
+        style=discord.TextStyle.paragraph,
+        placeholder="Escreva aqui a origem, motivações ou biografia do seu personagem em Riften...",
+        required=True,
+        max_length=1500
+    )
+
+    def __init__(self, current_lore: str = ""):
+        super().__init__()
+        if current_lore:
+            self.lore_input.default = current_lore
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
+
+        new_lore = self.lore_input.value.strip()
+        await db.set_player_lore(interaction.user.id, interaction.guild_id, new_lore)
+
+        embed = await build_character_sheet_embed(interaction.guild, interaction.user)
+        view = CharacterSheetView(interaction.user.id)
+        await interaction.followup.send(
+            content="✅ **Sua história/lore foi registrada com sucesso!**",
+            embed=embed,
+            view=view,
+            ephemeral=True
+        )
+
+
+# ==============================================================================
+# VIEWS INTERATIVAS
+# ==============================================================================
+class CharacterSheetView(discord.ui.View):
+    """View anexada à Ficha do Personagem."""
+    def __init__(self, user_id: int):
+        super().__init__(timeout=120)
+        self.user_id = user_id
+
+    @discord.ui.button(label="Editar Lore", style=discord.ButtonStyle.secondary, emoji="✍️")
+    async def edit_lore_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("❌ Apenas o dono da ficha pode editar sua história.", ephemeral=True)
+        
+        prof_data = await db.get_player_profession(interaction.user.id, interaction.guild_id) or {}
+        current_lore = prof_data.get("lore", "")
+        await interaction.response.send_modal(LoreEditModal(current_lore))
+
+    @discord.ui.button(label="Definir Nível", style=discord.ButtonStyle.primary, emoji="⭐")
+    async def change_level_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("❌ Apenas o dono da ficha pode definir seu nível.", ephemeral=True)
+        
+        view = LevelSelectionView(user_id=interaction.user.id)
+        embed = clan_embed(
+            "⭐ Definir Grau de Maestria Profissional",
+            "Selecione o grau de maestria correspondente ao seu trabalho atual:\n\n"
+            "⚪ **Novato:** Iniciante na profissão (Nível 1)\n"
+            "🟢 **Aprendiz:** Já domina o básico do ofício (Nível 2)\n"
+            "🔵 **Adepto:** Profissional habilitado e constante (Nível 3)\n"
+            "🟣 **Especialista:** Alta habilidade e peças refinadas (Nível 4)\n"
+            "🟡 **Mestre:** Autoridade máxima na arte e manufatura (Nível 5)"
+        )
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+
 class GatheringSelect(discord.ui.Select):
     def __init__(self):
         options = [
@@ -164,7 +251,7 @@ class GatheringSelect(discord.ui.Select):
             for p in GATHERING_PROFESSIONS
         ]
         super().__init__(
-            placeholder="🌿 Escolha sua Profissão de Coleta...",
+            placeholder="🌿 Escolha sua Profissão (Coleta)...",
             min_values=1,
             max_values=1,
             options=options,
@@ -182,37 +269,29 @@ class GatheringSelect(discord.ui.Select):
         guild = interaction.guild
         member = interaction.user
 
-        await db.set_member_profession(member.id, guild.id, "gathering", selected_prof)
-        prof_data = await db.get_member_professions(member.id, guild.id) or {}
-        g_level = prof_data.get("gathering_level", "Novato")
+        # 1. Salva a nova profissão única no SQLite
+        await db.set_player_profession(
+            user_id=member.id,
+            guild_id=guild.id,
+            profession=selected_prof,
+            category="Coleta",
+            char_name=member.display_name
+        )
 
-        gathering_names = [p["name"] for p in GATHERING_PROFESSIONS]
-        for r in member.roles:
-            if r.name in gathering_names and r.name != selected_prof:
-                try:
-                    await member.remove_roles(r, reason="Troca de profissão de coleta")
-                except discord.Forbidden:
-                    pass
+        prof_data = await db.get_player_profession(member.id, guild.id) or {}
+        level = prof_data.get("level", "Novato")
 
-        target_role = discord.utils.get(guild.roles, name=selected_prof)
-        role_added = False
-        if target_role:
-            try:
-                await member.add_roles(target_role, reason="Seleção de profissão de coleta")
-                role_added = True
-            except discord.Forbidden:
-                pass
-
-        lvl_info = get_level_info(g_level)
-        await sync_member_level_roles(guild, member, lvl_info["name"])
+        # 2. Sincroniza cargos no Discord
+        await sync_profession_and_level_roles(guild, member, selected_prof, level)
+        lvl_info = get_level_info(level)
+        p_info = get_profession_info(selected_prof)
 
         embed = success_embed(
-            "Profissão de Coleta Definida!",
-            f"👤 **Membro:** {member.mention}\n"
-            f"🌿 **Nova Profissão de Coleta:** `{selected_prof}`\n"
-            f"⭐ **Nível Atual:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n"
-            f"🎖️ **Cargo Discord:** {target_role.mention if role_added else '*Cargo não criado no servidor*'}\n\n"
-            f"📦 *Suas coletas agora podem ser negociadas com os comerciantes de Riften!*"
+            "Profissão Ativa Definida!",
+            f"👤 **Cidadão:** {member.mention}\n"
+            f"🌿 **Profissão Escolhida:** {p_info['emoji']} **{selected_prof}** `[Coleta]`\n"
+            f"⭐ **Nível de Maestria:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n\n"
+            f"ℹ️ *Esta é a sua profissão única ativa. Você pode trocá-la a qualquer momento!*"
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -229,7 +308,7 @@ class CraftingSelect(discord.ui.Select):
             for p in CRAFTING_PROFESSIONS
         ]
         super().__init__(
-            placeholder="🔨 Escolha sua Profissão de Artesanato (Comerciante)...",
+            placeholder="🔨 Escolha sua Profissão (Artesanato / Comércio)...",
             min_values=1,
             max_values=1,
             options=options,
@@ -247,37 +326,29 @@ class CraftingSelect(discord.ui.Select):
         guild = interaction.guild
         member = interaction.user
 
-        await db.set_member_profession(member.id, guild.id, "crafting", selected_prof)
-        prof_data = await db.get_member_professions(member.id, guild.id) or {}
-        c_level = prof_data.get("crafting_level", "Novato")
+        # 1. Salva a nova profissão única no SQLite
+        await db.set_player_profession(
+            user_id=member.id,
+            guild_id=guild.id,
+            profession=selected_prof,
+            category="Artesanato",
+            char_name=member.display_name
+        )
 
-        crafting_names = [p["name"] for p in CRAFTING_PROFESSIONS]
-        for r in member.roles:
-            if r.name in crafting_names and r.name != selected_prof:
-                try:
-                    await member.remove_roles(r, reason="Troca de profissão de artesanato")
-                except discord.Forbidden:
-                    pass
+        prof_data = await db.get_player_profession(member.id, guild.id) or {}
+        level = prof_data.get("level", "Novato")
 
-        target_role = discord.utils.get(guild.roles, name=selected_prof)
-        role_added = False
-        if target_role:
-            try:
-                await member.add_roles(target_role, reason="Seleção de profissão de artesanato")
-                role_added = True
-            except discord.Forbidden:
-                pass
-
-        lvl_info = get_level_info(c_level)
-        await sync_member_level_roles(guild, member, lvl_info["name"])
+        # 2. Sincroniza cargos no Discord
+        await sync_profession_and_level_roles(guild, member, selected_prof, level)
+        lvl_info = get_level_info(level)
+        p_info = get_profession_info(selected_prof)
 
         embed = success_embed(
-            "Profissão de Artesanato Definida!",
-            f"👤 **Comerciante / Artesão:** {member.mention}\n"
-            f"🔨 **Especialidade:** `{selected_prof}`\n"
-            f"⭐ **Nível Atual:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n"
-            f"🎖️ **Cargo Discord:** {target_role.mention if role_added else '*Cargo não criado no servidor*'}\n\n"
-            f"💰 *Compre matérias-primas dos coletores e venda seus itens manufaturados no mercado!*"
+            "Profissão Ativa Definida!",
+            f"👤 **Cidadão / Comerciante:** {member.mention}\n"
+            f"🔨 **Profissão Escolhida:** {p_info['emoji']} **{selected_prof}** `[Artesanato]`\n"
+            f"⭐ **Nível de Maestria:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n\n"
+            f"ℹ️ *Esta é a sua profissão única ativa. Você pode trocá-la a qualquer momento!*"
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -293,13 +364,13 @@ class LevelSelectionView(discord.ui.View):
                 label=lvl["name"],
                 value=lvl["name"],
                 emoji=lvl["emoji"],
-                description=f"Grau {lvl['rank']} de Maestria • Barra: {lvl['bar']}"
+                description=f"Grau {lvl['rank']}/5 • {lvl['desc']}"
             )
             for lvl in PROFESSION_LEVELS
         ]
 
         select = discord.ui.Select(
-            placeholder="⭐ Escolha seu Nível de Maestria...",
+            placeholder="⭐ Escolha seu Grau de Maestria...",
             min_values=1,
             max_values=1,
             options=options,
@@ -310,24 +381,30 @@ class LevelSelectionView(discord.ui.View):
 
     async def level_selected(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
-            await interaction.response.defer(ephemeral=True)
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
 
         selected_level = interaction.data["values"][0]
         guild = interaction.guild
         member = interaction.user
 
-        await db.set_member_both_levels(member.id, guild.id, selected_level)
-        await sync_member_level_roles(guild, member, selected_level)
+        await db.set_player_level(member.id, guild.id, selected_level)
+
+        prof_data = await db.get_player_profession(member.id, guild.id) or {}
+        prof_name = prof_data.get("profession", "")
+        await sync_profession_and_level_roles(guild, member, prof_name, selected_level)
 
         lvl_info = get_level_info(selected_level)
 
         embed = success_embed(
             "Nível de Maestria Atualizado! ⭐",
             f"👤 **Cidadão:** {member.mention}\n"
-            f"🏆 **Novo Grau de Maestria:** {lvl_info['emoji']} **{selected_level}**\n"
-            f"📊 **Progresso:** `{lvl_info['bar']}` (Nível {lvl_info['rank']}/5)\n"
-            f"🎖️ **Cargo:** O cargo `{selected_level}` foi atribuído ao seu perfil no Discord!\n\n"
-            f"✨ *Sua reputação e valor de mão de obra em Riften aumentaram!*"
+            f"🏆 **Novo Grau:** {lvl_info['emoji']} **{selected_level}** (Grau {lvl_info['rank']}/5)\n"
+            f"📊 **Progresso:** `{lvl_info['bar']}`\n"
+            f"🎖️ **Cargo Discord:** O cargo `{selected_level}` foi atribuído ao seu perfil!\n\n"
+            f"✨ *Sua maestria no ofício de **{prof_name or 'Trabalhador'}** agora é reconhecida em Riften.*"
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -353,10 +430,11 @@ class ProfessionsPanelView(discord.ui.View):
             except discord.HTTPException:
                 pass
         embed = await build_character_sheet_embed(interaction.guild, interaction.user)
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        view = CharacterSheetView(interaction.user.id)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @discord.ui.button(
-        label="Definir Meu Nível",
+        label="Definir Nível",
         style=discord.ButtonStyle.secondary,
         emoji="⭐",
         custom_id="prof_panel:set_level",
@@ -372,7 +450,7 @@ class ProfessionsPanelView(discord.ui.View):
         view = LevelSelectionView(user_id=interaction.user.id)
         embed = clan_embed(
             "⭐ Definir Grau de Maestria Profissional",
-            "Selecione no menu abaixo o seu grau de especialização técnica:\n\n"
+            "Selecione no menu abaixo o seu grau de especialização técnica no ofício:\n\n"
             "⚪ **Novato:** Iniciante na profissão (Nível 1)\n"
             "🟢 **Aprendiz:** Já domina o básico do ofício (Nível 2)\n"
             "🔵 **Adepto:** Profissional habilitado e constante (Nível 3)\n"
@@ -380,6 +458,18 @@ class ProfessionsPanelView(discord.ui.View):
             "🟡 **Mestre:** Autoridade máxima na arte e manufatura (Nível 5)"
         )
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+    @discord.ui.button(
+        label="Editar Lore",
+        style=discord.ButtonStyle.secondary,
+        emoji="✍️",
+        custom_id="prof_panel:edit_lore",
+        row=2
+    )
+    async def edit_lore_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        prof_data = await db.get_player_profession(interaction.user.id, interaction.guild_id) or {}
+        current_lore = prof_data.get("lore", "")
+        await interaction.response.send_modal(LoreEditModal(current_lore))
 
 
 class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
@@ -390,14 +480,15 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
 
     @app_commands.command(
         name="minha_ficha",
-        description="Exibe a sua ficha profissional completa com ofícios, maestrias e empregos."
+        description="Exibe a sua ficha oficial: Nome, Profissão, Maestria e Lore."
     )
     @app_commands.describe(membro="Membro cuja ficha deseja consultar (padrão: você mesmo)")
     async def minha_ficha(self, interaction: discord.Interaction, membro: Optional[discord.Member] = None):
         await interaction.response.defer(ephemeral=True)
         target = membro or interaction.user
         embed = await build_character_sheet_embed(interaction.guild, target)
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        view = CharacterSheetView(target.id) if target.id == interaction.user.id else None
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(
         name="definir_nivel_profissao",
@@ -405,8 +496,7 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
     )
     @app_commands.describe(
         membro="Cidadão a ter o nível alterado",
-        nivel="Nível de maestria a ser definido",
-        tipo="Tipo de profissão a atualizar (Coleta, Artesanato ou Ambos)"
+        nivel="Nível de maestria a ser definido"
     )
     @app_commands.choices(
         nivel=[
@@ -415,11 +505,6 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
             app_commands.Choice(name="🔵 Adepto (Nível 3)", value="Adepto"),
             app_commands.Choice(name="🟣 Especialista (Nível 4)", value="Especialista"),
             app_commands.Choice(name="🟡 Mestre (Nível 5)", value="Mestre"),
-        ],
-        tipo=[
-            app_commands.Choice(name="🌿 Profissão de Coleta", value="gathering"),
-            app_commands.Choice(name="🔨 Profissão de Artesanato", value="crafting"),
-            app_commands.Choice(name="⭐ Ambas as Profissões", value="both"),
         ]
     )
     @app_commands.checks.has_permissions(manage_roles=True)
@@ -427,27 +512,24 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
         self,
         interaction: discord.Interaction,
         membro: discord.Member,
-        nivel: app_commands.Choice[str],
-        tipo: app_commands.Choice[str] = None
+        nivel: app_commands.Choice[str]
     ):
         await interaction.response.defer()
 
-        target_type = tipo.value if tipo else "both"
-        if target_type == "both":
-            await db.set_member_both_levels(membro.id, interaction.guild_id, nivel.value)
-        else:
-            await db.set_member_profession_level(membro.id, interaction.guild_id, target_type, nivel.value)
+        await db.set_player_level(membro.id, interaction.guild_id, nivel.value)
+        prof_data = await db.get_player_profession(membro.id, interaction.guild_id) or {}
+        prof_name = prof_data.get("profession", "")
+        await sync_profession_and_level_roles(interaction.guild, membro, prof_name, nivel.value)
 
-        await sync_member_level_roles(interaction.guild, membro, nivel.value)
         lvl_info = get_level_info(nivel.value)
 
         embed = success_embed(
             "Nível de Maestria Definido! ⭐",
             f"👤 **Cidadão:** {membro.mention}\n"
             f"🏆 **Nível Atribuído:** {lvl_info['emoji']} **{nivel.value}** `{lvl_info['bar']}`\n"
-            f"🎯 **Aplicação:** `{target_type.upper()}`\n"
+            f"⚒️ **Ofício Ativo:** `{prof_name or 'Não declarado'}`\n"
             f"👑 **Definido por:** {interaction.user.mention}\n\n"
-            f"💾 *Salvo no banco SQLite e cargo atualizado no Discord.*"
+            f"💾 *Salvo diretamente no banco SQLite e sincronizado no Discord.*"
         )
         await interaction.followup.send(embed=embed)
 
@@ -503,7 +585,7 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
 
     @app_commands.command(
         name="painel_profissoes",
-        description="Envia o painel interativo com menus para membros escolherem suas profissões e verem os níveis."
+        description="Publica o painel de Profissões, Níveis de Maestria e Fichas de Personagem."
     )
     @app_commands.describe(
         titulo="Título do painel de profissões",
@@ -515,12 +597,13 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
         interaction: discord.Interaction,
         titulo: str = "Registro de Habilidades & Ofícios",
         descricao: str = (
-            "Declare suas habilidades profissionais e evolua sua maestria na cidade:\n\n"
+            "Declare sua profissão única na cidade e evolua sua maestria profissional:\n\n"
             "🌿 **Profissões de Coleta:** Colete matérias-primas nobres na natureza.\n"
             "🔨 **Profissões de Artesanato:** Forje armaduras, crie poções e fabrique mercadorias.\n\n"
             "⭐ **Graus de Maestria:**\n"
             "⚪ `Novato` ➔ 🟢 `Aprendiz` ➔ 🔵 `Adepto` ➔ 🟣 `Especialista` ➔ 🟡 `Mestre`\n\n"
-            "👇 *Selecione sua Profissão nos menus abaixo e use os botões para consultar sua ficha ou alterar seu nível:*"
+            "📌 *Regra:* Cada cidadão possui **1 profissão ativa** por vez (com possibilidade de troca).\n"
+            "👇 *Selecione sua Profissão abaixo ou use os botões para consultar sua ficha, definir seu nível ou editar sua lore:*"
         )
     ):
         await interaction.response.defer(ephemeral=True)

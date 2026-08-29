@@ -867,7 +867,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             f"🏛️ **Divisão:** `{rank_info['division']}`\n"
             f"💰 **Soldo Previsto:** `{rank_info['soldo']:,} moedas`\n"
             f"👑 **Atribuído por:** {interaction.user.mention}\n\n"
-            f"💾 *Registrado diretamente no banco SQLite e sincronizado na hierarquia oficial.*"
+            f"💾 *Registrado diretamente no banco e sincronizado na hierarquia oficial.*"
         )
         await interaction.followup.send(embed=embed)
         await self._refresh_guild_panel(interaction.guild)
