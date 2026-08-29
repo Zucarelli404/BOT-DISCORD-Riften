@@ -61,6 +61,7 @@ class RiftenBot(commands.Bot):
         from cogs.welcome import WelcomeClassView, GuardApprovalView
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
+        from cogs.shops import RealEstateCatalogView, ShopManagementView
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
         self.add_view(EventAttendanceView())
@@ -68,6 +69,8 @@ class RiftenBot(commands.Bot):
         self.add_view(GuardApprovalView())
         self.add_view(ProfessionsPanelView())
         self.add_view(FinancialPanelView())
+        self.add_view(RealEstateCatalogView())
+        self.add_view(ShopManagementView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands
@@ -108,6 +111,25 @@ async def ajuda(interaction: discord.Interaction):
     embed = clan_embed(
         "🛡️ Central de Ajuda & Guia - Riften Bot",
         "Bem-vindo ao sistema de gestão! Aqui estão os comandos disponíveis categorizados por módulo:"
+    )
+
+    embed.add_field(
+        name="🏪 Comércios, Imóveis & Trabalhadores Reais",
+        value=(
+            "• `/painel_imoveis` — Catálogo público com lojas e imóveis à venda.\n"
+            "• `/loja_comprar [id]` — Adquire um estabelecimento anunciado à venda.\n"
+            "• `/painel_loja [id]` — Painel do proprietário com saldo, funcionários e atalhos.\n"
+            "• `/loja_vender [id] [preco]` — Anuncia sua loja no mercado imobiliário.\n"
+            "• `/loja_contratar [id] [membro] [cargo] [salario]` — Contrata trabalhador real.\n"
+            "• `/loja_demitir [id] [membro]` — Encerra o contrato de um funcionário.\n"
+            "• `/loja_pagar_funcionario [id] [membro] [valor]` — Paga soldo pelo caixa da loja.\n"
+            "• `/loja_pagar_folha [id]` — Paga todos os funcionários ativos da loja de uma vez.\n"
+            "• `/loja_bater_ponto [id] [atividade] [relatorio]` — Trabalhador registra turno.\n"
+            "• `/meus_empregos` — Consulta carteira de trabalho e ganhos acumulados.\n"
+            "• `/loja_trabalhadores [id]` — Lista a equipe de funcionários da loja.\n"
+            "• `/loja_criar [nome] [categoria] [preco]` — *(Admin)* Funda novo comércio."
+        ),
+        inline=False
     )
 
     embed.add_field(
