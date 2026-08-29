@@ -134,6 +134,26 @@ def get_guard_rank_info(rank_name: str) -> Dict:
     return GUARD_RANKS[0]
 
 
+def get_service_days(joined_at_raw) -> int:
+    """Calcula o número de dias de serviço do soldado."""
+    if not joined_at_raw:
+        return 0
+    try:
+        if isinstance(joined_at_raw, str):
+            dt = datetime.fromisoformat(joined_at_raw.replace("Z", "+00:00"))
+        else:
+            dt = joined_at_raw
+
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
+        now = datetime.now(timezone.utc)
+        delta = now - dt
+        return max(0, delta.days)
+    except Exception:
+        return 0
+
+
 def format_service_time(joined_at_raw) -> str:
     """Calcula e formata o tempo de serviço militar na Guarda de forma concisa."""
     if not joined_at_raw:
@@ -247,6 +267,11 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         raw_rank = m.get("rank_name", "").strip().lower()
         if raw_rank in role_aliases:
             canon_rank = role_aliases[raw_rank]
+            # Se for da tropa base (Guarda/Recruta), < 7 dias é Recruta
+            if canon_rank in ["Guarda", "Recruta"]:
+                days = get_service_days(m.get("joined_at"))
+                canon_rank = "Recruta" if days < 7 else "Guarda"
+
             all_guards[m["user_id"]] = {
                 "user_id": m["user_id"],
                 "char_name": m.get("char_name", ""),
@@ -298,13 +323,27 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
             best_rank = max(matched_ranks, key=lambda x: x["tier"])
             matched_rank = best_rank["name"]
 
+            # Identifica a data de entrada do soldado
+            joined_time = member.joined_at
+            existing_db = next((m for m in db_members if m["user_id"] == member.id), None)
+            if existing_db and existing_db.get("joined_at"):
+                joined_time = existing_db["joined_at"]
+
+            # Se for soldado da tropa de base (Guarda / Recruta - Tier <= 2), < 7 dias é Recruta
+            if best_rank["tier"] <= 2:
+                days = get_service_days(joined_time)
+                if days < 7:
+                    matched_rank = "Recruta"
+                else:
+                    matched_rank = "Guarda"
+
             existing = all_guards.get(member.id)
             if not existing or get_guard_rank_info(existing.get("rank_name", ""))["tier"] <= best_rank["tier"]:
                 all_guards[member.id] = {
                     "user_id": member.id,
                     "char_name": member.display_name,
                     "rank_name": matched_rank,
-                    "joined_at": member.joined_at
+                    "joined_at": joined_time
                 }
                 try:
                     await db.register_or_update_clan_member(
