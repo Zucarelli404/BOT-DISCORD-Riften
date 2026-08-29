@@ -875,7 +875,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
 
         try:
             char_name = member_data.get("char_name", membro.display_name)
-            new_nick = f"[{next_rank['name']}] {char_name}"
+            new_nick = char_name
             await membro.edit(nick=new_nick[:32], reason=f"Promoção oficial por {interaction.user.name}")
         except discord.Forbidden:
             pass

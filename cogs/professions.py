@@ -154,9 +154,9 @@ class IdentityRegistrationModal(discord.ui.Modal, title="Registro de Identidade 
             notes=lore_val
         )
 
-        # 2. Atualiza Nickname no Discord
+        # 2. Atualiza Nickname no Discord (sem prefixos)
         try:
-            new_nick = f"[{cur_prof or 'Cidadão'}] {name_val}" if cur_prof else name_val
+            new_nick = name_val
             await member.edit(nick=new_nick[:32], reason="Registro de Identidade")
         except discord.Forbidden:
             pass

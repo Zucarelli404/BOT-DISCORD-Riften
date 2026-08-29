@@ -161,9 +161,9 @@ class GuardApprovalView(discord.ui.View):
                 except discord.Forbidden:
                     pass
 
-        # 2. Atualiza Nickname do membro
+        # 2. Atualiza Nickname do membro (sem prefixos de nomenclatura)
         if applicant:
-            new_nick = f"[Recruta] {char_name}"
+            new_nick = char_name
             try:
                 await applicant.edit(nick=new_nick[:32], reason=f"Aprovado na Guarda por {interaction.user.name}")
             except discord.Forbidden:
@@ -395,8 +395,8 @@ class ClassRegistrationModal(discord.ui.Modal):
         role_id = settings.get(setting_key)
         role = guild.get_role(role_id) if role_id else None
 
-        # 1. Atualizar o apelido no Discord
-        new_nick = f"[{rank_name}] {self.char_name.value}"
+        # 1. Atualizar o apelido no Discord (sem prefixos de classe)
+        new_nick = self.char_name.value
         try:
             await member.edit(nick=new_nick[:32], reason=f"Registro de classe: {rank_name}")
         except discord.Forbidden:
@@ -578,7 +578,7 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
         role_id = settings.get(role_keys[classe]) or (ROLE_ID_GUARDA if classe == "Guarda" else None)
         role = guild.get_role(role_id) if role_id else None
 
-        new_nick = f"[{classe}] {nome_ou_nick}"
+        new_nick = nome_ou_nick
         try:
             await membro.edit(nick=new_nick[:32], reason=f"Registro manual feito por {interaction.user.name}")
         except discord.Forbidden:
