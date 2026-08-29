@@ -184,42 +184,56 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         )
         return embed
 
+    elif category == "guard":
+        embed = clan_embed(
+            "🛡️ Central de Ajuda — Quartel & Guarda de Riften",
+            "**\"MURALHAS NÃO RECUAM.\"**\n"
+            "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🏰 Hierarquia Oficial & Efetivo",
+            value=(
+                "• `/guarda_hierarquia` — Exibe o Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
+                "• `/criar_cargos_guarda` — *(Admin)* Cria automaticamente no Discord os 8 cargos oficiais.\n"
+                "• `/tabela_soldos` — Exibe a tabela oficial de remuneração da Caserna por patente."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="🎖️ Promoções & Gestão de Tropa",
+            value=(
+                "• `/guarda_promover [membro]` — *(Oficial)* Promove soldado para a próxima patente.\n"
+                "• `/guarda_rebaixar [membro] [motivo]` — *(Oficial)* Aplica rebaixamento disciplinar.\n"
+                "• `/guarda_definir_patente [membro] [patente]` — *(Oficial)* Atribui patente direta.\n"
+                "• *Alerta Automático:* Recrutas com 1 semana de guarda notificam os Capitães no PV."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="💰 Soldos & Finanças Militares",
+            value=(
+                "• `/pagar_folha_patentes` — *(Oficial)* Paga toda a tropa conforme suas patentes.\n"
+                "• `/pagar_guarda [guarda] [valor]` — Emite pagamento de soldo avulso com recibo.\n"
+                "• `/pagar_folha_guarda [valor]` — Paga soldo fixo em lote para toda a tropa.\n"
+                "• `/extrato_guarda [membro]` — Histórico financeiro e tempo de serviço do soldado.\n"
+                "• `/folha_historico` — Livro de registros dos últimos pagamentos efetuados.\n"
+                "• `/guarda_lembrete_soldos` — *(Oficial)* Envia lembrete no PV dos Capitães para pagar a folha."
+            ),
+            inline=False
+        )
+        return embed
+
     elif category == "financial":
         embed = clan_embed(
-            "🏛️ Central de Ajuda — Tesouraria & Hierarquia da Guarda",
-            "Gestão militar da guarnição, cadeia de comando e pagamentos de soldos.\n───────────────────────────"
+            "🏛️ Central de Ajuda — Tesouraria & Cofre Real de Riften",
+            "Controle das finanças públicas, arrecadação da cidade e cofre real.\n───────────────────────────"
         )
         embed.add_field(
-            name="🛡️ Hierarquia Militar & Promoções",
+            name="💰 Cofre Real & Arrecadação",
             value=(
-                "• `/guarda_hierarquia` — Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
-                "• `/guarda_promover [membro]` — *(Oficial)* Promove para a próxima patente militar.\n"
-                "• `/guarda_rebaixar [membro]` — *(Oficial)* Rebaixa a patente militar de um soldado.\n"
-                "• `/guarda_definir_patente [membro] [patente]` — *(Oficial)* Atribui patente direta.\n"
-                "• `/criar_cargos_guarda` — *(Admin)* Cria todos os 8 cargos oficiais da Guarda.\n"
-                "• `/guarda_lembrete_soldos` — *(Oficial)* Envia lembrete de soldos no PV dos Capitães.\n"
-                "• *Hierarquia:* `Recruta` ➔ `Guarda` ➔ `Mestre de Armas` ➔ `Capitão` ➔ `Alto-Capitão` ➔ `Comandantes de Divisão` ➔ `Lorde Comandante`."
-            ),
-            inline=False
-        )
-        embed.add_field(
-            name="💰 Soldos & Folha Militar",
-            value=(
-                "• `/tabela_soldos` — Exibe os valores padrão de soldo por patente militar.\n"
-                "• `/pagar_folha_patentes` — *(Capitão)* Paga todos os guardas conforme suas patentes.\n"
-                "• `/pagar_guarda [guarda] [valor]` — Emite pagamento de soldo avulso com recibo.\n"
-                "• `/pagar_folha_guarda [valor]` — Paga valor fixo em lote para toda a tropa.\n"
-                "• `/extrato_guarda [membro]` — Exibe o histórico de soldos recebidos pelo guarda.\n"
-                "• `/folha_historico` — Relatório geral dos lançamentos da Capitania."
-            ),
-            inline=False
-        )
-        embed.add_field(
-            name="🏛️ Cofre Real da Cidade",
-            value=(
-                "• `/painel_financeiro` — Publica o Painel Geral com saldo do cofre e botões interativos.\n"
+                "• `/painel_financeiro` — Publica o Painel Geral com saldo, cofre e botões interativos.\n"
                 "• `/tesouro_depositar [valor] [motivo]` — Registra entrada de moedas no Cofre Real.\n"
-                "• `/tesouro_sacar [valor] [motivo]` — Registra despesas públicas da cidade."
+                "• `/tesouro_sacar [valor] [motivo]` — Registra despesas públicas no cofre."
             ),
             inline=False
         )
@@ -227,25 +241,36 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
 
     elif category == "clan_rpg":
         embed = clan_embed(
-            "🏰 Central de Ajuda — Gestão de Clã & RPG",
-            "Estrutura militar, fichas de personagens, patentes e chamadas de missões.\n───────────────────────────"
+            "🏰 Central de Ajuda — Gestão de Clã & Nobres",
+            "Fundação de Casas Nobres, focos (Mercenário, Comércio, Militar, etc.), cofre e lealdade.\n───────────────────────────"
         )
         embed.add_field(
-            name="🎖️ Membros & Hierarquia",
+            name="👑 Fundação & Gestão de Clã / Casa Nobre",
             value=(
-                "• `/cla_perfil [membro]` — Exibe ficha completa, patente, presenças e profissões.\n"
-                "• `/cla_membros` — Lista todos os membros e suas patentes no clã.\n"
-                "• `/cla_registrar [membro] [nome_char] [patente]` — Cadastra membro na hierarquia.\n"
-                "• `/cla_promover [membro] [nova_patente]` — Promove membro na hierarquia.\n"
-                "• `/cla_rebaixar [membro] [nova_patente]` — Rebaixa a patente de um membro."
+                "• `/cla_criar [nome] [foco] [tag] [lema]` — Funda nova Casa Nobre no feudo.\n"
+                "  *(Focos: Mercenário, Comércio, Militar, Produção & Artesanato, Diplomacia, Submundo)*\n"
+                "• `/cla_painel` — Abre o painel visual da sua Casa Nobre com saldo, foco e membros.\n"
+                "• `/cla_listar` — Exibe o Livro de Linhagens com todas as Casas Nobres de Riften."
             ),
             inline=False
         )
         embed.add_field(
-            name="⚔️ Eventos & Missões",
+            name="🤝 Alianças, Membros & Cofre Nobre",
             value=(
-                "• `/evento_criar [titulo] [descricao]` — Cria missão com botões de presença.\n"
-                "• `/evento_fechar [id]` — Finaliza a missão e credita +1 presença aos confirmados."
+                "• `/cla_convidar [membro]` — *(Líder/Oficial)* Envia convite com botões para novo membro.\n"
+                "• `/cla_sair` — Abandona o clã atual.\n"
+                "• `/cla_expulsar [membro]` — *(Líder)* Remove um membro da Casa Nobre.\n"
+                "• `/cla_depositar [valor]` — Adiciona moedas de ouro ao cofre da Casa Nobre.\n"
+                "• `/cla_sacar [valor]` — *(Líder)* Retira moedas do cofre nobre para despesas."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="⚔️ Ficha de Personagem & Missões",
+            value=(
+                "• `/cla_perfil [membro]` — Ficha completa com Casa Nobre, Patente, Presenças e Ofícios.\n"
+                "• `/evento_criar [titulo] [descricao]` — Cria missão/chamada com botões de presença.\n"
+                "• `/evento_fechar [id]` — Finaliza a missão e credita presença aos participantes."
             ),
             inline=False
         )
@@ -317,6 +342,11 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         "Bem-vindo à central de comandos! Utilize o **menu de seleção abaixo** para navegar detalhadamente por cada módulo do bot:\n───────────────────────────"
     )
     embed.add_field(
+        name="🛡️ Quartel & Guarda",
+        value="Hierarquia oficial, promoções, tempo de serviço, alistamento e soldos.",
+        inline=True
+    )
+    embed.add_field(
         name="🏪 Comércios & Trabalhadores",
         value="Lojas à venda, contratação de trabalhadores reais, salários e ponto.",
         inline=True
@@ -328,7 +358,7 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
     )
     embed.add_field(
         name="🏛️ Tesouraria & Finanças",
-        value="Cofre Real, arrecadação, depósitos, saques e soldos da Guarda.",
+        value="Cofre Real, arrecadação, depósitos e saques públicos.",
         inline=True
     )
     embed.add_field(
@@ -366,6 +396,12 @@ class HelpCategorySelect(discord.ui.Select):
                 description="Resumo de todos os módulos do bot"
             ),
             discord.SelectOption(
+                label="Quartel & Guarda de Riften",
+                value="guard",
+                emoji="🛡️",
+                description="Hierarquia oficial, promoções, tempo de serviço e soldos"
+            ),
+            discord.SelectOption(
                 label="Comércios & Trabalhadores",
                 value="shops",
                 emoji="🏪",
@@ -381,13 +417,13 @@ class HelpCategorySelect(discord.ui.Select):
                 label="Tesouraria & Finanças",
                 value="financial",
                 emoji="🏛️",
-                description="Cofre Real, depósitos, saques e soldos"
+                description="Cofre Real, depósitos, saques e saldo da cidade"
             ),
             discord.SelectOption(
-                label="Gestão de Clã & RPG",
+                label="Gestão de Clã & Nobres",
                 value="clan_rpg",
-                emoji="🏰",
-                description="Fichas de membros, patentes e missões"
+                emoji="👑",
+                description="Casas nobres, focos (mercenário/comércio), cofre e missões"
             ),
             discord.SelectOption(
                 label="Boas-Vindas & Classes",
@@ -433,10 +469,11 @@ class HelpNavView(discord.ui.View):
 @app_commands.choices(
     categoria=[
         app_commands.Choice(name="🏠 Visão Geral / Menu Principal", value="overview"),
+        app_commands.Choice(name="🛡️ Quartel & Guarda de Riften", value="guard"),
         app_commands.Choice(name="🏪 Comércios & Trabalhadores Reais", value="shops"),
         app_commands.Choice(name="⚒️ Ofícios, Profissões & Níveis", value="professions"),
         app_commands.Choice(name="🏛️ Tesouraria & Finanças Reais", value="financial"),
-        app_commands.Choice(name="🏰 Gestão de Clã & RPG", value="clan_rpg"),
+        app_commands.Choice(name="👑 Gestão de Clã & Nobres", value="clan_rpg"),
         app_commands.Choice(name="🎭 Boas-Vindas & Classes", value="welcome"),
         app_commands.Choice(name="📩 Tickets & Suporte", value="tickets"),
         app_commands.Choice(name="⚙️ Configurações Administrativas", value="admin"),

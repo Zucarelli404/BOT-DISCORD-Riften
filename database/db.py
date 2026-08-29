@@ -85,6 +85,36 @@ class Database:
             except Exception:
                 pass
 
+            try:
+                await db.execute("ALTER TABLE clan_members ADD COLUMN clan_id INTEGER DEFAULT NULL;")
+            except Exception:
+                pass
+
+            try:
+                await db.execute("ALTER TABLE clan_members ADD COLUMN clan_role TEXT DEFAULT 'Membro';")
+            except Exception:
+                pass
+
+            # 2.1 Casas Nobres & Clãs
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS clans (
+                    clan_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    tag TEXT DEFAULT '',
+                    leader_id INTEGER NOT NULL,
+                    focus TEXT NOT NULL DEFAULT 'Comércio', -- 'Mercenário', 'Comércio', 'Militar', 'Produção & Artesanato', 'Diplomacia & Nobreza', 'Submundo'
+                    motto TEXT DEFAULT '',
+                    description TEXT DEFAULT '',
+                    treasury INTEGER DEFAULT 0,
+                    role_id INTEGER DEFAULT NULL,
+                    level INTEGER DEFAULT 1,
+                    reputation INTEGER DEFAULT 0,
+                    banner_url TEXT DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
             # 3. Eventos de Clã / Missões / Chamadas
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS clan_events (
@@ -334,6 +364,124 @@ class Database:
                 SET promotion_notified = 1
                 WHERE user_id = ? AND guild_id = ?
             """, (user_id, guild_id))
+            await db.commit()
+
+    # ==========================================
+    # MÉTODOS: CASAS NOBRES & CLÃS
+    # ==========================================
+    async def create_clan(
+        self, guild_id: int, name: str, leader_id: int, focus: str = "Comércio",
+        motto: str = "", tag: str = "", description: str = "", role_id: Optional[int] = None
+    ) -> int:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                INSERT INTO clans (guild_id, name, leader_id, focus, motto, tag, description, role_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (guild_id, name, leader_id, focus, motto, tag, description, role_id))
+            clan_id = cursor.lastrowid
+            
+            # Adiciona o líder ao clã como 'Líder / Patriarca'
+            await db.execute("""
+                UPDATE clan_members
+                SET clan_id = ?, clan_role = 'Líder'
+                WHERE user_id = ? AND guild_id = ?
+            """, (clan_id, leader_id, guild_id))
+            
+            await db.commit()
+            return clan_id
+
+    async def get_clan(self, clan_id: int) -> Optional[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT * FROM clans WHERE clan_id = ?", (clan_id,))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+    async def get_clan_by_name(self, guild_id: int, name: str) -> Optional[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute(
+                "SELECT * FROM clans WHERE guild_id = ? AND LOWER(name) = LOWER(?)",
+                (guild_id, name)
+            )
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+    async def get_user_clan(self, guild_id: int, user_id: int) -> Optional[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT c.*, cm.clan_role
+                FROM clan_members cm
+                JOIN clans c ON cm.clan_id = c.clan_id
+                WHERE cm.guild_id = ? AND cm.user_id = ?;
+            """, (guild_id, user_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+    async def get_all_clans(self, guild_id: int) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT c.*, COUNT(cm.user_id) AS member_count
+                FROM clans c
+                LEFT JOIN clan_members cm ON c.clan_id = cm.clan_id
+                WHERE c.guild_id = ?
+                GROUP BY c.clan_id
+                ORDER BY c.level DESC, c.treasury DESC, c.name ASC
+            """, (guild_id,))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_clan_members_list(self, clan_id: int) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT * FROM clan_members WHERE clan_id = ? ORDER BY 
+                CASE clan_role
+                    WHEN 'Líder' THEN 1
+                    WHEN 'Nobre' THEN 2
+                    WHEN 'Comandante' THEN 3
+                    WHEN 'Oficial' THEN 4
+                    WHEN 'Membro' THEN 5
+                    ELSE 6
+                END, char_name ASC
+            """, (clan_id,))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def join_clan(self, clan_id: int, user_id: int, guild_id: int, clan_role: str = "Membro"):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE clan_members
+                SET clan_id = ?, clan_role = ?
+                WHERE user_id = ? AND guild_id = ?
+            """, (clan_id, clan_role, user_id, guild_id))
+            await db.commit()
+
+    async def leave_clan(self, user_id: int, guild_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE clan_members
+                SET clan_id = NULL, clan_role = 'Membro'
+                WHERE user_id = ? AND guild_id = ?
+            """, (user_id, guild_id))
+            await db.commit()
+
+    async def update_clan_treasury(self, clan_id: int, amount: int) -> int:
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE clans SET treasury = treasury + ? WHERE clan_id = ?
+            """, (amount, clan_id))
+            await db.commit()
+            cursor = await db.execute("SELECT treasury FROM clans WHERE clan_id = ?", (clan_id,))
+            row = await cursor.fetchone()
+            return row[0] if row else 0
+
+    async def delete_clan(self, clan_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("UPDATE clan_members SET clan_id = NULL, clan_role = 'Membro' WHERE clan_id = ?", (clan_id,))
+            await db.execute("DELETE FROM clans WHERE clan_id = ?", (clan_id,))
             await db.commit()
 
     # ==========================================
