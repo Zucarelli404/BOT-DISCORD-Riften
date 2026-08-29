@@ -58,7 +58,7 @@ class RiftenBot(commands.Bot):
 
         # 2. Registro de Views Persistentes (sobrevivem a reinicializações)
         from cogs.tickets import TicketLaunchView, TicketControlView
-        from cogs.clan_rpg import EventAttendanceView
+        from cogs.clan_rpg import EventAttendanceView, ClanManagementPanelView
         from cogs.welcome import WelcomeClassView, GuardApprovalView
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
@@ -67,6 +67,7 @@ class RiftenBot(commands.Bot):
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
         self.add_view(EventAttendanceView())
+        self.add_view(ClanManagementPanelView())
         self.add_view(WelcomeClassView())
         self.add_view(GuardApprovalView())
         self.add_view(ProfessionsPanelView())

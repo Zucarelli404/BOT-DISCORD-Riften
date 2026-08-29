@@ -34,8 +34,352 @@ FOCUS_EMOJIS = {
 
 
 # ==============================================================================
-# VIEWS INTERATIVAS DO CLÃ
+# MODALS & VIEWS INTERATIVAS DO CLÃ
 # ==============================================================================
+class ClanRegisterModal(discord.ui.Modal, title="🏰 Fundação de Casa Nobre / Clã"):
+    nome = discord.ui.TextInput(
+        label="Nome da Casa Nobre / Clã",
+        placeholder="Ex: Casa Blackthorne, Guilda dos Corvos",
+        min_length=3,
+        max_length=32,
+        required=True
+    )
+    tag = discord.ui.TextInput(
+        label="Tag Curta da Casa (Opcional)",
+        placeholder="Ex: BLCK, CORVO, LOBO",
+        max_length=6,
+        required=False
+    )
+    foco = discord.ui.TextInput(
+        label="Foco de Atuação",
+        placeholder="Mercenário, Comércio, Militar, Produção, Diplomacia ou Submundo",
+        default="Comércio",
+        max_length=30,
+        required=True
+    )
+    lema = discord.ui.TextInput(
+        label="Lema de Honra da Casa",
+        placeholder="Ex: Pela glória e honra de nossa bandeira.",
+        default="Pela glória e honra de nossa bandeira.",
+        max_length=100,
+        required=False
+    )
+    descricao = discord.ui.TextInput(
+        label="História / Apresentação (Opcional)",
+        placeholder="Breve história da sua linhagem ou objetivos em Riften...",
+        style=discord.TextStyle.paragraph,
+        max_length=500,
+        required=False
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+
+        # 1. Verifica se o usuário já lidera ou faz parte de um clã
+        user_clan = await db.get_user_clan(guild.id, interaction.user.id)
+        if user_clan:
+            return await interaction.followup.send(
+                embed=error_embed(
+                    "Já Possui Clã",
+                    f"Você já é afiliado à Casa **{user_clan['name']}** (`{user_clan['clan_role']}`). Deixe seu clã atual antes de fundar um novo."
+                ),
+                ephemeral=True
+            )
+
+        # 2. Normaliza e valida o foco
+        clean_foco = self.foco.value.strip()
+        matched_focus = "Comércio"
+        for f in CLAN_FOCUS_LIST:
+            if clean_foco.lower() in f.lower() or f.lower() in clean_foco.lower():
+                matched_focus = f
+                break
+
+        # 3. Verifica se o nome já existe
+        existing = await db.get_clan_by_name(guild.id, self.nome.value.strip())
+        if existing:
+            return await interaction.followup.send(
+                embed=error_embed("Nome em Uso", f"Já existe uma Casa Nobre ou Clã com o nome **{self.nome.value.strip()}** em Riften."),
+                ephemeral=True
+            )
+
+        # 4. Garante registro de personagem do criador
+        member_data = await db.get_clan_member(interaction.user.id, guild.id)
+        if not member_data:
+            await db.register_or_update_clan_member(
+                user_id=interaction.user.id,
+                guild_id=guild.id,
+                char_name=interaction.user.display_name,
+                rank_name="Líder"
+            )
+
+        # 5. Cria o cargo no Discord
+        role_id = None
+        tag_val = self.tag.value.strip().upper() if self.tag.value else ""
+        tag_str = f"[{tag_val}] " if tag_val else ""
+        try:
+            clan_role = await guild.create_role(
+                name=f"{tag_str}{self.nome.value.strip()}"[:32],
+                hoist=True,
+                mentionable=True,
+                reason=f"Fundação da Casa Nobre {self.nome.value.strip()} por {interaction.user.name}"
+            )
+            role_id = clan_role.id
+            await interaction.user.add_roles(clan_role, reason="Líder Fundador do Clã")
+        except discord.Forbidden:
+            pass
+
+        # 6. Salva no banco de dados
+        clan_id = await db.create_clan(
+            guild_id=guild.id,
+            name=self.nome.value.strip(),
+            leader_id=interaction.user.id,
+            focus=matched_focus,
+            motto=self.lema.value.strip() if self.lema.value else "Pela glória e honra de nossa bandeira.",
+            tag=tag_val,
+            description=self.descricao.value.strip() if self.descricao.value else "",
+            role_id=role_id
+        )
+
+        f_emoji = FOCUS_EMOJIS.get(matched_focus, "🛡️")
+
+        embed = success_embed(
+            f"🏰 Casa Nobre Fundada: {self.nome.value.strip()}!",
+            f"Parabéns, Patriarca {interaction.user.mention}!\nSua Casa Nobre foi oficialmente registrada nos arquivos de Riften!\n\n"
+            f"👑 **Líder:** {interaction.user.mention}\n"
+            f"{f_emoji} **Foco da Casa:** `{matched_focus}`\n"
+            f"🏷️ **Tag Nobre:** `{tag_val or 'Nenhuma'}`\n"
+            f"📜 **Lema de Honra:** *\"{self.lema.value.strip() or 'Pela glória e honra de nossa bandeira.'}\"*\n"
+            f"🛡️ **Cargo do Clã:** {f'<@&{role_id}>' if role_id else '*Sem permissão para criar cargo*'}\n\n"
+            f"👉 Use o botão **Meu Clã & Gestão** no painel para gerenciar e recrutar integrantes!"
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+class ClanMottoModal(discord.ui.Modal, title="✏️ Atualizar Lema da Casa"):
+    def __init__(self, clan_id: int):
+        super().__init__()
+        self.clan_id = clan_id
+
+    novo_lema = discord.ui.TextInput(
+        label="Novo Lema de Honra",
+        placeholder="Ex: Muralhas não recuam. Riften forja lendas.",
+        min_length=3,
+        max_length=100,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await db.update_clan_motto(self.clan_id, self.novo_lema.value.strip())
+        await interaction.followup.send(
+            embed=success_embed("Lema Atualizado!", f"O lema da Casa Nobre foi alterado para:\n*\"{self.novo_lema.value.strip()}\"*"),
+            ephemeral=True
+        )
+
+
+class ClanInviteModal(discord.ui.Modal, title="🤝 Convidar para o Clã"):
+    def __init__(self, clan: Dict):
+        super().__init__()
+        self.clan = clan
+
+    alvo = discord.ui.TextInput(
+        label="ID, Menção ou Nome do Jogador",
+        placeholder="Ex: @Jogador ou ID numérico do Discord",
+        min_length=2,
+        max_length=40,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        val = self.alvo.value.strip()
+
+        target_member = None
+        digits = "".join(filter(str.isdigit, val))
+        if digits:
+            target_member = guild.get_member(int(digits))
+        if not target_member:
+            clean_name = val.replace("@", "").lower()
+            for m in guild.members:
+                if m.name.lower() == clean_name or m.display_name.lower() == clean_name:
+                    target_member = m
+                    break
+
+        if not target_member or target_member.bot or target_member.id == interaction.user.id:
+            return await interaction.followup.send(
+                embed=error_embed("Membro Inválido", "Não foi possível encontrar este jogador no servidor ou você tentou convidar a si mesmo."),
+                ephemeral=True
+            )
+
+        target_clan = await db.get_user_clan(guild.id, target_member.id)
+        if target_clan:
+            return await interaction.followup.send(
+                embed=warning_embed("Já Possui Clã", f"{target_member.mention} já faz parte da Casa **{target_clan['name']}**."),
+                ephemeral=True
+            )
+
+        f_emoji = FOCUS_EMOJIS.get(self.clan["focus"], "🛡️")
+        invite_embed = clan_embed(
+            f"📜 Convite Nobre de Ingresso: {self.clan['name']}",
+            f"Saudações, {target_member.mention}!\n\n"
+            f"Você recebeu um convite oficial de {interaction.user.mention} para ingressar na Casa Nobre **{self.clan['name']}**!\n\n"
+            f"{f_emoji} **Foco:** `{self.clan['focus']}`\n"
+            f"👑 **Líder:** <@{self.clan['leader_id']}>\n"
+            f"📜 **Lema:** *\"{self.clan['motto']}\"*\n\n"
+            f"Deseja aceitar o juramento e fazer parte deste clã?"
+        )
+        view = ClanInviteView(self.clan["clan_id"], self.clan["name"], interaction.user, target_member)
+        await interaction.channel.send(content=target_member.mention, embed=invite_embed, view=view)
+        await interaction.followup.send(
+            embed=success_embed("Convite Enviado!", f"O convite para {target_member.mention} foi publicado neste canal."),
+            ephemeral=True
+        )
+
+
+class ClanManagementSubView(discord.ui.View):
+    """Sub-painel com ações de gerenciamento da Casa Nobre."""
+    def __init__(self, clan: Dict, user_id: int):
+        super().__init__(timeout=180)
+        self.clan = clan
+        self.user_id = user_id
+
+    @discord.ui.button(label="Convidar Jogador", style=discord.ButtonStyle.success, emoji="🤝")
+    async def invite_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.clan["leader_id"] != interaction.user.id and self.clan.get("clan_role") not in ["Líder", "Nobre", "Oficial"]:
+            return await interaction.response.send_message("❌ Apenas Líderes e Oficiais podem convidar novos integrantes.", ephemeral=True)
+        await interaction.response.send_modal(ClanInviteModal(self.clan))
+
+    @discord.ui.button(label="Alterar Lema", style=discord.ButtonStyle.primary, emoji="✏️")
+    async def motto_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.clan["leader_id"] != interaction.user.id:
+            return await interaction.response.send_message("❌ Apenas o Patriarca/Líder pode alterar o lema da Casa.", ephemeral=True)
+        await interaction.response.send_modal(ClanMottoModal(self.clan["clan_id"]))
+
+    @discord.ui.button(label="Ver Todos os Membros", style=discord.ButtonStyle.secondary, emoji="📜")
+    async def members_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        members = await db.get_clan_members_list(self.clan["clan_id"])
+        if not members:
+            return await interaction.followup.send("Nenhum membro encontrado.", ephemeral=True)
+
+        lines = [f"• <@{m['user_id']}> (`{m['char_name']}`) — **{m.get('clan_role', 'Membro')}**" for m in members]
+        embed = clan_embed(
+            f"📜 Efetivo da Casa — {self.clan['name']} ({len(members)})",
+            "\n".join(lines)
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+class ClanManagementPanelView(discord.ui.View):
+    """View persistente do Painel Principal de Registro e Gestão de Clãs."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Fundar Casa Nobre", style=discord.ButtonStyle.success, emoji="👑", custom_id="clan_panel:register")
+    async def register_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ClanRegisterModal())
+
+    @discord.ui.button(label="Meu Clã & Gestão", style=discord.ButtonStyle.primary, emoji="🏰", custom_id="clan_panel:my_clan")
+    async def my_clan_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        clan = await db.get_user_clan(interaction.guild_id, interaction.user.id)
+        if not clan:
+            return await interaction.followup.send(
+                embed=warning_embed(
+                    "Sem Casa Nobre",
+                    "Você ainda não pertence a nenhuma Casa Nobre ou Clã!\nUse o botão **👑 Fundar Casa Nobre** para criar a sua ou peça um convite a um líder."
+                ),
+                ephemeral=True
+            )
+
+        members = await db.get_clan_members_list(clan["clan_id"])
+        leader = interaction.guild.get_member(clan["leader_id"])
+        f_emoji = FOCUS_EMOJIS.get(clan["focus"], "🛡️")
+        tag_str = f" [{clan['tag']}]" if clan.get("tag") else ""
+
+        embed = clan_embed(
+            f"🏰 Painel da Casa Nobre — {clan['name']}{tag_str}",
+            f"*\"{clan['motto'] or 'Pela honra de nossa bandeira.'}\"*\n───────────────────────────"
+        )
+        embed.add_field(name="👑 Líder / Patriarca", value=leader.mention if leader else f"`ID: {clan['leader_id']}`", inline=True)
+        embed.add_field(name=f"{f_emoji} Foco de Atuação", value=f"**{clan['focus']}**", inline=True)
+        embed.add_field(name="🎖️ Seu Cargo no Clã", value=f"**{clan.get('clan_role', 'Membro')}**", inline=True)
+        embed.add_field(name="👥 Total de Integrantes", value=f"**{len(members)}** membros ativos", inline=True)
+        embed.add_field(name="🏆 Nível de Influência", value=f"Nível **{clan['level']}**", inline=True)
+        embed.add_field(name="📅 Fundado em", value=f"`{str(clan['created_at'])[:10]}`", inline=True)
+
+        if members:
+            m_lines = [f"• <@{m['user_id']}> (`{m['char_name']}`) — *{m.get('clan_role', 'Membro')}*" for m in members[:6]]
+            if len(members) > 6:
+                m_lines.append(f"*...e mais {len(members) - 6} integrantes*")
+            embed.add_field(name="📜 Principais Integrantes", value="\n".join(m_lines), inline=False)
+
+        view = ClanManagementSubView(clan, interaction.user.id)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+    @discord.ui.button(label="Livro de Linhagens", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="clan_panel:list_all")
+    async def list_all_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        clans = await db.get_all_clans(interaction.guild_id)
+        if not clans:
+            return await interaction.followup.send(
+                embed=clan_embed("Casas Nobres de Riften", "Nenhum Clã ou Casa Nobre registrada no feudo ainda."),
+                ephemeral=True
+            )
+
+        embed = clan_embed(
+            "🏰 Livro de Linhagens — Casas Nobres de Riften",
+            f"Casas registradas e ordens ativas no feudo:\n───────────────────────────"
+        )
+        for c in clans:
+            f_emoji = FOCUS_EMOJIS.get(c["focus"], "🛡️")
+            tag_str = f" `[{c['tag']}]`" if c.get("tag") else ""
+            embed.add_field(
+                name=f"👑 {c['name']}{tag_str} (Nv. {c['level']})",
+                value=(
+                    f"{f_emoji} **Foco:** `{c['focus']}`\n"
+                    f"👤 **Líder:** <@{c['leader_id']}>\n"
+                    f"👥 **Integrantes:** `{c.get('member_count', 1)}` membros\n"
+                    f"📜 *\"{c['motto'] or 'Sem lema'}\"*"
+                ),
+                inline=True
+            )
+        embed.set_footer(text="Quartel Nobre de Riften • Use 'Meu Clã' para gerenciar o seu")
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @discord.ui.button(label="Deixar Clã", style=discord.ButtonStyle.danger, emoji="🚪", custom_id="clan_panel:leave")
+    async def leave_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        clan = await db.get_user_clan(interaction.guild_id, interaction.user.id)
+        if not clan:
+            return await interaction.followup.send(
+                embed=warning_embed("Sem Clã", "Você não pertence a nenhuma Casa Nobre."),
+                ephemeral=True
+            )
+
+        if clan["leader_id"] == interaction.user.id:
+            return await interaction.followup.send(
+                embed=error_embed("Líder não pode sair", "Você é o Patriarca/Líder desta Casa Nobre. Use `/cla_expulsar` ou passe a liderança antes de sair."),
+                ephemeral=True
+            )
+
+        await db.leave_clan(interaction.user.id, interaction.guild_id)
+        if clan.get("role_id"):
+            role = interaction.guild.get_role(clan["role_id"])
+            if role and role in interaction.user.roles:
+                try:
+                    await interaction.user.remove_roles(role, reason="Deixou o clã pelo painel")
+                except discord.Forbidden:
+                    pass
+
+        await interaction.followup.send(
+            embed=success_embed("Desvinculado", f"Você deixou a Casa Nobre **{clan['name']}** com sucesso."),
+            ephemeral=True
+        )
+
+
 class ClanInviteView(discord.ui.View):
     """View enviada ao jogador quando ele é convidado para um Clã / Casa Nobre."""
     def __init__(self, clan_id: int, clan_name: str, inviter: discord.Member, target: discord.Member):
@@ -607,6 +951,43 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
             (", ".join(f"<@{c['user_id']}>" for c in confirmed) if confirmed else "*Nenhum confirmado.*")
         )
         await interaction.followup.send(embed=embed)
+
+    # ----------------------------------------------------
+    # COMANDO: PUBLICAR PAINEL FIXO DE CLÃS & CASAS NOBRES
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="painel_clas",
+        description="[Admin] Publica o Painel Oficial de Registro e Gestão de Clãs / Casas Nobres."
+    )
+    @app_commands.describe(canal="Canal onde o painel fixo de clãs será postado")
+    @app_commands.default_permissions(administrator=True)
+    async def painel_clas(self, interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None):
+        target_channel = canal or interaction.channel
+
+        embed = clan_embed(
+            "🏰 LIVRO DE REGISTRO & CASAS NOBRES DE RIFTEN",
+            "**\"Sob a bênção dos Nove e a autoridade dos Lordes, as muralhas acolhem aqueles que forjam sua própria história.\"**\n\n"
+            "As famílias, ordens mercenárias, guildas de comércio e linhagens nobres de Riften são registradas e legitimadas neste cartório oficial.\n\n"
+            "👑 **Fundação de Casa Nobre:** Funde sua ordem, defina seu foco de atuação, lema de honra e receba um cargo exclusivo no servidor.\n"
+            "🏰 **Gestão & Membros:** Consulte seu clã, recrute novos combatentes e gerencie seus integrantes.\n"
+            "📜 **Livro de Linhagens:** Consulte todas as Casas Nobres e Clãs ativos em Riften.\n\n"
+            "*(Clique nos botões abaixo para fundar ou gerenciar sua Casa Nobre)*"
+        )
+        embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/942/942748.png")
+        embed.set_footer(text="Riften Management Bot • Cartório de Linhagens & Casas Nobres")
+
+        view = ClanManagementPanelView()
+        try:
+            await target_channel.send(embed=embed, view=view)
+            await interaction.response.send_message(
+                embed=success_embed("Painel de Clãs Publicado!", f"O painel de gestão de clãs foi fixado em {target_channel.mention}."),
+                ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                embed=error_embed("Permissão Insuficiente", f"Não foi possível enviar a mensagem em {target_channel.mention}."),
+                ephemeral=True
+            )
 
 
 async def setup(bot: commands.Bot):

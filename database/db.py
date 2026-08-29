@@ -549,6 +549,18 @@ class Database:
             row = await cursor.fetchone()
             return row[0] if row else 0
 
+    async def update_clan_motto(self, clan_id: int, motto: str):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("UPDATE clans SET motto = ? WHERE clan_id = ?", (motto, clan_id))
+            await db.commit()
+
+    async def update_clan_role(self, clan_id: int, user_id: int, new_role: str):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE clan_members SET clan_role = ? WHERE clan_id = ? AND user_id = ?
+            """, (new_role, clan_id, user_id))
+            await db.commit()
+
     async def delete_clan(self, clan_id: int):
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute("UPDATE clan_members SET clan_id = NULL, clan_role = 'Membro' WHERE clan_id = ?", (clan_id,))
