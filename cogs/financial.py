@@ -8,7 +8,7 @@ from discord.ext import commands
 from typing import Optional
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
-from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR, COLOR_CLAN
+from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR, COLOR_CLAN, ROLE_ID_GUARDA
 
 
 async def check_financial_permission(interaction: discord.Interaction) -> bool:
@@ -33,7 +33,7 @@ async def build_financial_embed(guild: discord.Guild) -> discord.Embed:
     history = await db.get_treasury_transactions(guild.id, limit=5)
     settings = await db.get_guild_settings(guild.id) or {}
 
-    role_guarda_id = settings.get("role_guarda_id")
+    role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
     role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
     guard_count = len([m for m in role_guarda.members if not m.bot]) if role_guarda else 0
 
@@ -201,7 +201,7 @@ class PayAllGuardsFromPanelModal(discord.ui.Modal, title="Pagamento Coletivo da 
         val = int(self.amount.value)
         guild = interaction.guild
         settings = await db.get_guild_settings(guild.id) or {}
-        role_guarda_id = settings.get("role_guarda_id")
+        role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
         role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
 
         if not role_guarda:

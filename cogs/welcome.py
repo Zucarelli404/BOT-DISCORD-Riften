@@ -8,7 +8,10 @@ from discord.ext import commands
 from typing import Optional, Literal
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
-from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN
+from config import (
+    COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN,
+    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL
+)
 
 
 class GuardApprovalView(discord.ui.View):
@@ -16,22 +19,31 @@ class GuardApprovalView(discord.ui.View):
         super().__init__(timeout=None)
 
     async def _check_captain_permission(self, interaction: discord.Interaction) -> bool:
-        """Verifica se o usuário que clicou é Capitão da Guarda ou Administrador."""
+        """Verifica se o usuário que clicou é Capitão/Comandante da Guarda ou Administrador."""
         if interaction.user.guild_permissions.administrator:
             return True
 
         settings = await db.get_guild_settings(interaction.guild_id) or {}
         role_capitao_id = settings.get("role_capitao_id")
 
-        if not role_capitao_id:
-            # Se não houver cargo configurado, administradores ou quem tem permissão de gerenciar cargos pode
-            return interaction.user.guild_permissions.manage_roles
+        captain_role_ids = {ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL}
+        if role_capitao_id:
+            captain_role_ids.add(role_capitao_id)
 
-        role_capitao = interaction.guild.get_role(role_capitao_id)
-        if role_capitao and role_capitao in interaction.user.roles:
+        user_role_ids = {r.id for r in interaction.user.roles}
+        if captain_role_ids.intersection(user_role_ids):
             return True
 
-        return False
+        officer_names = {
+            "capitão", "capitão da guarda", "capitao", "capitao da guarda",
+            "alto-capitão", "alto capitão", "lorde comandante",
+            "comandante da guarda real", "guarda real", "comandante dos cavaleiros negros"
+        }
+        user_role_names = {r.name.lower() for r in interaction.user.roles}
+        if officer_names.intersection(user_role_names):
+            return True
+
+        return interaction.user.guild_permissions.manage_roles
 
     @discord.ui.button(label="Aprovar Alistamento", style=discord.ButtonStyle.success, emoji="✅", custom_id="guard_btn:approve")
     async def approve_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -71,7 +83,7 @@ class GuardApprovalView(discord.ui.View):
 
         applicant = guild.get_member(applicant_id)
         settings = await db.get_guild_settings(guild.id) or {}
-        role_guarda_id = settings.get("role_guarda_id")
+        role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
         role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
 
         # Extrai o nome do personagem do embed
@@ -279,7 +291,7 @@ class ClassRegistrationModal(discord.ui.Modal):
             guard_channel_id = settings.get("guard_requests_channel_id") or settings.get("log_channel_id")
             guard_channel = guild.get_channel(guard_channel_id) if guard_channel_id else interaction.channel
 
-            role_capitao_id = settings.get("role_capitao_id")
+            role_capitao_id = settings.get("role_capitao_id") or ROLE_ID_CAPITAO
             role_capitao = guild.get_role(role_capitao_id) if role_capitao_id else None
 
             # 3. Cria o Embed de Solicitação de Alistamento
@@ -516,7 +528,7 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
             "Comerciante": "role_comerciante_id",
             "Guarda": "role_guarda_id"
         }
-        role_id = settings.get(role_keys[classe])
+        role_id = settings.get(role_keys[classe]) or (ROLE_ID_GUARDA if classe == "Guarda" else None)
         role = guild.get_role(role_id) if role_id else None
 
         new_nick = f"[{classe}] {nome_ou_nick}"

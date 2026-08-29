@@ -2,7 +2,7 @@
 Cog de Gestão Militar Oficial da Guarda de Riften.
 Hierarquia Oficial conforme o Decreto do Lorde Comandante Varek Blackthrone:
 I. ALTO COMANDO: Lorde Comandante
-II. COMANDANTES DE DIVISÃO: Comandante das Fronteiras & Caça, Comandante dos Cavaleiros Negros
+II. COMANDANTES DE DIVISÃO: Comandante das Fronteiras & Caça, Comandante da Guarda Real
 III. CORPO DE OFICIAIS: Alto-Capitão, Capitão, Mestre de Armas
 IV. TROPA & RECRUTAMENTO: Guarda, Recruta
 
@@ -17,7 +17,10 @@ from datetime import datetime, timezone
 import zoneinfo
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
-from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN
+from config import (
+    COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN,
+    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL
+)
 
 
 # ==============================================================================
@@ -84,13 +87,13 @@ GUARD_RANKS = [
         "desc": "Lidera as operações externas na floresta, caça a feras e proteção das rotas comerciais."
     },
     {
-        "name": "Comandante dos Cavaleiros Negros",
+        "name": "Comandante da Guarda Real",
         "division": "II. Comandantes de Divisão",
-        "emoji": "🐉",
+        "emoji": "🛡️",
         "tier": 7,
         "soldo": 5500,
-        "color": discord.Color.from_rgb(192, 57, 43),  # Carmesim Sombrio
-        "desc": "Tropa de choque e operações secretas. Responsável pela repressão pesada, controle do submundo e execuções."
+        "color": discord.Color.from_rgb(192, 57, 43),  # Carmesim Real
+        "desc": "Tropa de choque e elite do feudo. Responsável pela Guarda Real, repressão pesada e proteção do Trono."
     },
 
     # I. ALTO COMANDO
@@ -106,6 +109,14 @@ GUARD_RANKS = [
 ]
 
 GUARD_RANK_NAMES = [r["name"] for r in GUARD_RANKS]
+
+# Mapeamento Oficial de IDs / Tags do Discord para Patentes da Guarda
+ROLE_ID_TO_RANK = {
+    ROLE_ID_GUARDA: "Guarda",
+    ROLE_ID_CAPITAO: "Capitão",
+    ROLE_ID_CAPITAO_REAL: "Capitão",
+    ROLE_ID_GUARDA_REAL: "Comandante da Guarda Real",
+}
 
 
 def get_guard_rank_info(rank_name: str) -> Dict:
@@ -178,7 +189,7 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
             pass
 
     settings = await db.get_guild_settings(guild.id) or {}
-    role_guarda_id = settings.get("role_guarda_id")
+    role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
     if role_guarda_id:
         role_guarda = guild.get_role(role_guarda_id)
         if role_guarda and role_guarda not in member.roles:
@@ -191,8 +202,11 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
 async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
     """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften sincronizado com o Discord."""
     db_members = await db.get_all_clan_members(guild.id)
+    settings = await db.get_guild_settings(guild.id) or {}
+    role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
+    role_capitao_id = settings.get("role_capitao_id") or ROLE_ID_CAPITAO
     
-    # Mapeamento de variações de cargos
+    # Mapeamento de variações de cargos por nome
     role_aliases = {
         "recruta da guarda": "Recruta",
         "recruta": "Recruta",
@@ -209,7 +223,10 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         "alto capitao": "Alto-Capitão",
         "comandante das fronteiras & caça": "Comandante das Fronteiras & Caça",
         "comandante das fronteiras e caça": "Comandante das Fronteiras & Caça",
-        "comandante dos cavaleiros negros": "Comandante dos Cavaleiros Negros",
+        "comandante da guarda real": "Comandante da Guarda Real",
+        "guarda real": "Comandante da Guarda Real",
+        "comandante dos cavaleiros negros": "Comandante da Guarda Real",
+        "cavaleiros negros": "Comandante da Guarda Real",
         "lorde comandante": "Lorde Comandante",
     }
 
@@ -227,22 +244,40 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                 "joined_at": m.get("joined_at")
             }
 
-    # 2. Varre membros do servidor para capturar quem tem cargos no Discord
+    # 2. Varre membros do servidor para capturar quem tem cargos/tags no Discord
     for member in guild.members:
         if member.bot:
             continue
 
-        member_role_names = [r.name.lower() for r in member.roles]
         matched_rank = None
 
-        for official_rank in reversed(GUARD_RANKS):
-            canon_name = official_rank["name"]
-            for r_name in member_role_names:
-                if role_aliases.get(r_name) == canon_name:
-                    matched_rank = canon_name
-                    break
-            if matched_rank:
+        # Prioridade 1: Mapeamento por ID de cargo / Tag oficial
+        for r in member.roles:
+            if r.id in ROLE_ID_TO_RANK:
+                matched_rank = ROLE_ID_TO_RANK[r.id]
                 break
+
+        # Prioridade 2: Cargos configurados no banco
+        if not matched_rank:
+            for r in member.roles:
+                if role_capitao_id and r.id == role_capitao_id:
+                    matched_rank = "Capitão"
+                    break
+                elif role_guarda_id and r.id == role_guarda_id:
+                    matched_rank = "Guarda"
+                    break
+
+        # Prioridade 3: Varredura por nome/aliases de cargos
+        if not matched_rank:
+            member_role_names = [r.name.lower() for r in member.roles]
+            for official_rank in reversed(GUARD_RANKS):
+                canon_name = official_rank["name"]
+                for r_name in member_role_names:
+                    if role_aliases.get(r_name) == canon_name:
+                        matched_rank = canon_name
+                        break
+                if matched_rank:
+                    break
 
         if matched_rank:
             if member.id not in all_guards:
@@ -295,7 +330,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
 
     # II. COMANDANTES DE DIVISÃO
     div_sections = []
-    for div_name, div_emoji in [("Comandante dos Cavaleiros Negros", "🐉"), ("Comandante das Fronteiras & Caça", "🐺")]:
+    for div_name, div_emoji in [("Comandante da Guarda Real", "🛡️"), ("Comandante das Fronteiras & Caça", "🐺")]:
         mems = rank_groups.get(div_name, [])
         count_str = f" ({len(mems)})" if mems else ""
         lines = [f"{div_emoji} **{div_name}**{count_str}"]
@@ -307,7 +342,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         div_sections.append("\n".join(lines))
 
     embed.add_field(
-        name="🐉 II. COMANDANTES DE DIVISÃO",
+        name="🛡️ II. COMANDANTES DE DIVISÃO",
         value="\n\n".join(div_sections),
         inline=False
     )
@@ -452,19 +487,28 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     async def _get_captains_and_commanders(self, guild: discord.Guild) -> List[discord.Member]:
         officer_roles = [
             "Lorde Comandante",
+            "Comandante da Guarda Real",
+            "Guarda Real",
             "Comandante dos Cavaleiros Negros",
             "Comandante das Fronteiras & Caça",
             "Alto-Capitão",
             "Capitão"
         ]
+        officer_role_ids = {
+            ROLE_ID_CAPITAO,
+            ROLE_ID_CAPITAO_REAL,
+            ROLE_ID_GUARDA_REAL
+        }
         officers = set()
 
-        for r_name in officer_roles:
-            r_obj = discord.utils.get(guild.roles, name=r_name)
-            if r_obj:
-                for m in r_obj.members:
-                    if not m.bot:
-                        officers.add(m)
+        for m in guild.members:
+            if m.bot:
+                continue
+            if any(r.id in officer_role_ids for r in m.roles):
+                officers.add(m)
+                continue
+            if any(r.name in officer_roles for r in m.roles):
+                officers.add(m)
 
         settings = await db.get_guild_settings(guild.id) or {}
         role_capitao_id = settings.get("role_capitao_id")
@@ -485,14 +529,27 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             return True
 
         officer_role_names = {
-            "Lorde Comandante",
-            "Comandante dos Cavaleiros Negros",
-            "Comandante das Fronteiras & Caça",
-            "Alto-Capitão",
-            "Capitão"
+            "lorde comandante",
+            "comandante da guarda real",
+            "guarda real",
+            "comandante dos cavaleiros negros",
+            "comandante das fronteiras & caça",
+            "alto-capitão",
+            "alto capitão",
+            "capitão",
+            "capitao"
+        }
+        officer_role_ids = {
+            ROLE_ID_CAPITAO,
+            ROLE_ID_CAPITAO_REAL,
+            ROLE_ID_GUARDA_REAL
         }
 
-        user_role_names = {r.name for r in interaction.user.roles}
+        user_role_ids = {r.id for r in interaction.user.roles}
+        if officer_role_ids.intersection(user_role_ids):
+            return True
+
+        user_role_names = {r.name.lower() for r in interaction.user.roles}
         if officer_role_names.intersection(user_role_names):
             return True
 
@@ -685,7 +742,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         desc.append(
             "\n📜 **Estrutura Hierárquica Oficial:**\n"
             "👑 **I. ALTO COMANDO:** `Lorde Comandante`\n"
-            "🐉 **II. COMANDANTES DE DIVISÃO:** `Comandante dos Cavaleiros Negros` | `Comandante das Fronteiras & Caça`\n"
+            "🛡️ **II. COMANDANTES DE DIVISÃO:** `Comandante da Guarda Real` | `Comandante das Fronteiras & Caça`\n"
             "⚜️ **III. CORPO DE OFICIAIS:** `Alto-Capitão` | `Capitão` | `Mestre de Armas`\n"
             "🛡️ **IV. TROPA & RECRUTAMENTO:** `Guarda` | `Recruta`"
         )
@@ -828,7 +885,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             app_commands.Choice(name="⚔️ Capitão (Corpo de Oficiais)", value="Capitão"),
             app_commands.Choice(name="⚜️ Alto-Capitão (Corpo de Oficiais)", value="Alto-Capitão"),
             app_commands.Choice(name="🐺 Comandante das Fronteiras & Caça", value="Comandante das Fronteiras & Caça"),
-            app_commands.Choice(name="🐉 Comandante dos Cavaleiros Negros", value="Comandante dos Cavaleiros Negros"),
+            app_commands.Choice(name="🛡️ Comandante da Guarda Real", value="Comandante da Guarda Real"),
             app_commands.Choice(name="👑 Lorde Comandante (Alto Comando)", value="Lorde Comandante"),
         ]
     )
@@ -1106,7 +1163,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
 
         guild = interaction.guild
         settings = await db.get_guild_settings(guild.id) or {}
-        role_guarda_id = settings.get("role_guarda_id")
+        role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
         role_guarda = guild.get_role(role_guarda_id) if role_guarda_id else None
 
         if not role_guarda:
