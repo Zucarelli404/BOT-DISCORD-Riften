@@ -189,24 +189,90 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
 
 
 async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
-    """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften."""
-    all_members = await db.get_all_clan_members(guild.id)
+    """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften sincronizado com o Discord."""
+    db_members = await db.get_all_clan_members(guild.id)
+    
+    # Mapeamento de variações de cargos
+    role_aliases = {
+        "recruta da guarda": "Recruta",
+        "recruta": "Recruta",
+        "guarda de riften": "Guarda",
+        "guarda": "Guarda",
+        "mestre de armas": "Mestre de Armas",
+        "capitão da guarda": "Capitão",
+        "capitão": "Capitão",
+        "capitao da guarda": "Capitão",
+        "capitao": "Capitão",
+        "alto-capitão": "Alto-Capitão",
+        "alto capitão": "Alto-Capitão",
+        "alto-capitao": "Alto-Capitão",
+        "alto capitao": "Alto-Capitão",
+        "comandante das fronteiras & caça": "Comandante das Fronteiras & Caça",
+        "comandante das fronteiras e caça": "Comandante das Fronteiras & Caça",
+        "comandante dos cavaleiros negros": "Comandante dos Cavaleiros Negros",
+        "lorde comandante": "Lorde Comandante",
+    }
 
-    rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
-    outros_soldados: List[Dict] = []
+    all_guards: Dict[int, Dict] = {}
 
-    for m in all_members:
-        rank_name = m.get("rank_name", "")
-        matched = False
-        for r in GUARD_RANKS:
-            if r["name"].lower() == rank_name.lower():
-                rank_groups[r["name"]].append(m)
-                matched = True
+    # 1. Carrega membros do banco
+    for m in db_members:
+        raw_rank = m.get("rank_name", "").strip().lower()
+        if raw_rank in role_aliases:
+            canon_rank = role_aliases[raw_rank]
+            all_guards[m["user_id"]] = {
+                "user_id": m["user_id"],
+                "char_name": m.get("char_name", ""),
+                "rank_name": canon_rank,
+                "joined_at": m.get("joined_at")
+            }
+
+    # 2. Varre membros do servidor para capturar quem tem cargos no Discord
+    for member in guild.members:
+        if member.bot:
+            continue
+
+        member_role_names = [r.name.lower() for r in member.roles]
+        matched_rank = None
+
+        for official_rank in reversed(GUARD_RANKS):
+            canon_name = official_rank["name"]
+            for r_name in member_role_names:
+                if role_aliases.get(r_name) == canon_name:
+                    matched_rank = canon_name
+                    break
+            if matched_rank:
                 break
-        if not matched and ("guarda" in rank_name.lower() or "recruta" in rank_name.lower() or "capit" in rank_name.lower()):
-            outros_soldados.append(m)
 
-    total_guardas = sum(len(v) for v in rank_groups.values()) + len(outros_soldados)
+        if matched_rank:
+            if member.id not in all_guards:
+                all_guards[member.id] = {
+                    "user_id": member.id,
+                    "char_name": member.display_name,
+                    "rank_name": matched_rank,
+                    "joined_at": member.joined_at
+                }
+                try:
+                    await db.register_or_update_clan_member(
+                        user_id=member.id,
+                        guild_id=guild.id,
+                        char_name=member.display_name,
+                        rank_name=matched_rank,
+                        notes="Auto-sincronizado dos cargos do Discord"
+                    )
+                except Exception:
+                    pass
+            else:
+                all_guards[member.id]["rank_name"] = matched_rank
+
+    # Agrupa por patente oficial
+    rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
+    for g_id, g_data in all_guards.items():
+        r_name = g_data["rank_name"]
+        if r_name in rank_groups:
+            rank_groups[r_name].append(g_data)
+
+    total_guardas = len(all_guards)
 
     embed = clan_embed(
         "🏰 COMUNICADO OFICIAL DA GUARDA DE RIFTEN",
