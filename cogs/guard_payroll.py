@@ -1,37 +1,803 @@
 """
-Cog de Gestão de Pagamentos e Soldos da Guarda de Riften.
+Cog de Gestão Militar Oficial da Guarda de Riften.
+Hierarquia Oficial conforme o Decreto do Lorde Comandante Varek Blackthrone:
+I. ALTO COMANDO: Lorde Comandante
+II. COMANDANTES DE DIVISÃO: Comandante das Fronteiras & Caça, Comandante dos Cavaleiros Negros
+III. CORPO DE OFICIAIS: Alto-Capitão, Capitão, Mestre de Armas
+IV. TROPA & RECRUTAMENTO: Guarda, Recruta
 """
 
 import discord
 from discord import app_commands
-from discord.ext import commands
-from typing import Optional
+from discord.ext import commands, tasks
+from typing import Optional, List, Dict
+from datetime import datetime, timezone
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN
 
 
-class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
+# ==============================================================================
+# HIERARQUIA OFICIAL DA GUARDA DE RIFTEN (ORDEM DO ALTO COMANDO)
+# ==============================================================================
+GUARD_RANKS = [
+    # IV. TROPA & RECRUTAMENTO
+    {
+        "name": "Recruta",
+        "division": "IV. Tropa & Recrutamento",
+        "emoji": "🗡️",
+        "tier": 1,
+        "soldo": 300,
+        "color": discord.Color.from_rgb(149, 165, 166),  # Cinza Prata
+        "desc": "Recruta em período de provação e teste de lealdade."
+    },
+    {
+        "name": "Guarda",
+        "division": "IV. Tropa & Recrutamento",
+        "emoji": "🛡️",
+        "tier": 2,
+        "soldo": 600,
+        "color": discord.Color.from_rgb(26, 188, 156),  # Turquesa
+        "desc": "Soldado veterano juramentado. Executa patrulhas, combate de linha e escoltas."
+    },
+
+    # III. CORPO DE OFICIAIS
+    {
+        "name": "Mestre de Armas",
+        "division": "III. Corpo de Oficiais",
+        "emoji": "🪖",
+        "tier": 3,
+        "soldo": 1200,
+        "color": discord.Color.from_rgb(52, 152, 219),  # Azul Aço
+        "desc": "Responsável pelo treinamento diário, disciplina da tropa e aprovação de novos combatentes."
+    },
+    {
+        "name": "Capitão",
+        "division": "III. Corpo de Oficiais",
+        "emoji": "⚔️",
+        "tier": 4,
+        "soldo": 2000,
+        "color": discord.Color.from_rgb(155, 89, 182),  # Roxo Real
+        "desc": "Oficial experiente responsável pela execução de ordens táticas, gestão de contingente e liderança direta das escalas de serviço."
+    },
+    {
+        "name": "Alto-Capitão",
+        "division": "III. Corpo de Oficiais",
+        "emoji": "⚜️",
+        "tier": 5,
+        "soldo": 3000,
+        "color": discord.Color.from_rgb(230, 126, 34),  # Laranja Nobre
+        "desc": "O oficial mais graduado e condecorado da guarnição. Atua como braço direito dos comandantes de divisão, coordena as operações conjuntas entre os capitães e é o herdeiro direto de qualquer vaga aberta no comando divisional."
+    },
+
+    # II. COMANDANTES DE DIVISÃO
+    {
+        "name": "Comandante das Fronteiras & Caça",
+        "division": "II. Comandantes de Divisão",
+        "emoji": "🐺",
+        "tier": 6,
+        "soldo": 4500,
+        "color": discord.Color.from_rgb(39, 174, 96),  # Verde Floresta
+        "desc": "Lidera as operações externas na floresta, caça a feras e proteção das rotas comerciais."
+    },
+    {
+        "name": "Comandante dos Cavaleiros Negros",
+        "division": "II. Comandantes de Divisão",
+        "emoji": "🐉",
+        "tier": 7,
+        "soldo": 5500,
+        "color": discord.Color.from_rgb(192, 57, 43),  # Carmesim Sombrio
+        "desc": "Tropa de choque e operações secretas. Responsável pela repressão pesada, controle do submundo e execuções."
+    },
+
+    # I. ALTO COMANDO
+    {
+        "name": "Lorde Comandante",
+        "division": "I. Alto Comando",
+        "emoji": "👑",
+        "tier": 8,
+        "soldo": 8000,
+        "color": discord.Color.from_rgb(241, 196, 15),  # Dourado Supremo
+        "desc": "Autoridade suprema do feudo. Dita a lei marcial, administra o tesouro da caserna e responde apenas ao Trono."
+    }
+]
+
+GUARD_RANK_NAMES = [r["name"] for r in GUARD_RANKS]
+
+
+def get_guard_rank_info(rank_name: str) -> Dict:
+    """Retorna os metadados da patente oficial da Guarda."""
+    for r in GUARD_RANKS:
+        if r["name"].lower() == (rank_name or "").lower():
+            return r
+    # Tenta correspondência parcial (ex: se o banco tiver "Guarda de Riften" mapeia para "Guarda")
+    for r in GUARD_RANKS:
+        if r["name"].lower() in (rank_name or "").lower() or (rank_name or "").lower() in r["name"].lower():
+            return r
+    return GUARD_RANKS[0]
+
+
+def format_service_time(joined_at_raw) -> str:
+    """Calcula e formata o tempo de serviço militar na Guarda."""
+    if not joined_at_raw:
+        return "Recém-chegado"
+    try:
+        if isinstance(joined_at_raw, str):
+            dt = datetime.fromisoformat(joined_at_raw.replace("Z", "+00:00"))
+        else:
+            dt = joined_at_raw
+
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
+        now = datetime.now(timezone.utc)
+        delta = now - dt
+        days = max(0, delta.days)
+
+        if days == 0:
+            hours = max(1, delta.seconds // 3600)
+            return f"{hours}h de guarda (Hoje)"
+        elif days < 7:
+            return f"{days} dia{'s' if days > 1 else ''} de guarda"
+        elif days < 30:
+            weeks = days // 7
+            rem_days = days % 7
+            text = f"{weeks} semana{'s' if weeks > 1 else ''}"
+            if rem_days > 0:
+                text += f" e {rem_days}d"
+            return f"{text} ({days} dias)"
+        else:
+            months = days // 30
+            rem_days = days % 30
+            text = f"{months} mês{'es' if months > 1 else ''}"
+            if rem_days > 0:
+                text += f" e {rem_days}d"
+            return f"{text} ({days} dias)"
+    except Exception:
+        return str(joined_at_raw)[:10]
+
+
+async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new_rank_name: str):
+    """Sincroniza os cargos oficiais da Guarda no Discord."""
+    rank_names_set = set(GUARD_RANK_NAMES)
+
+    # 1. Remove outros cargos de patente que o membro possua
+    to_remove = [r for r in member.roles if r.name in rank_names_set and r.name != new_rank_name]
+    if to_remove:
+        try:
+            await member.remove_roles(*to_remove, reason="Atualização de patente oficial da Guarda")
+        except discord.Forbidden:
+            pass
+
+    # 2. Adiciona o cargo da nova patente
+    target_role = discord.utils.get(guild.roles, name=new_rank_name)
+    if target_role and target_role not in member.roles:
+        try:
+            await member.add_roles(target_role, reason="Atribuição de patente oficial da Guarda")
+        except discord.Forbidden:
+            pass
+
+    # 3. Garante que o cargo geral de Guarda também esteja presente
+    settings = await db.get_guild_settings(guild.id) or {}
+    role_guarda_id = settings.get("role_guarda_id")
+    if role_guarda_id:
+        role_guarda = guild.get_role(role_guarda_id)
+        if role_guarda and role_guarda not in member.roles:
+            try:
+                await member.add_roles(role_guarda, reason="Guarda ativo")
+            except discord.Forbidden:
+                pass
+
+
+class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
+    """Módulo oficial de hierarquia, tempo de serviço, promoções e soldos da Guarda de Riften."""
+
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.check_recruits_promotion_loop.start()
 
-    async def _check_captain_permission(self, interaction: discord.Interaction) -> bool:
-        """Verifica se o usuário é Capitão da Guarda ou Administrador."""
+    def cog_unload(self):
+        self.check_recruits_promotion_loop.cancel()
+
+    async def _get_captains_and_commanders(self, guild: discord.Guild) -> List[discord.Member]:
+        """Retorna todos os Capitães, Comandantes e Oficiais Superiores do servidor."""
+        officer_roles = [
+            "Lorde Comandante",
+            "Comandante dos Cavaleiros Negros",
+            "Comandante das Fronteiras & Caça",
+            "Alto-Capitão",
+            "Capitão"
+        ]
+        officers = set()
+
+        # Busca por cargos oficiais
+        for r_name in officer_roles:
+            r_obj = discord.utils.get(guild.roles, name=r_name)
+            if r_obj:
+                for m in r_obj.members:
+                    if not m.bot:
+                        officers.add(m)
+
+        # Checa configuração de cargo de capitão
+        settings = await db.get_guild_settings(guild.id) or {}
+        role_capitao_id = settings.get("role_capitao_id")
+        if role_capitao_id:
+            role_cap = guild.get_role(role_capitao_id)
+            if role_cap:
+                for m in role_cap.members:
+                    if not m.bot:
+                        officers.add(m)
+
+        # Se não houver oficiais com cargos específicos, inclui administradores
+        if not officers:
+            officers = {m for m in guild.members if m.guild_permissions.administrator and not m.bot}
+
+        return list(officers)
+
+    async def _check_commander_permission(self, interaction: discord.Interaction) -> bool:
+        """Verifica se o usuário pertence ao Corpo de Oficiais, Comando ou é Administrador."""
         if interaction.user.guild_permissions.administrator:
+            return True
+
+        officer_role_names = {
+            "Lorde Comandante",
+            "Comandante dos Cavaleiros Negros",
+            "Comandante das Fronteiras & Caça",
+            "Alto-Capitão",
+            "Capitão"
+        }
+
+        user_role_names = {r.name for r in interaction.user.roles}
+        if officer_role_names.intersection(user_role_names):
             return True
 
         settings = await db.get_guild_settings(interaction.guild_id) or {}
         role_capitao_id = settings.get("role_capitao_id")
+        if role_capitao_id:
+            role_capitao = interaction.guild.get_role(role_capitao_id)
+            if role_capitao and role_capitao in interaction.user.roles:
+                return True
 
-        if not role_capitao_id:
-            return interaction.user.guild_permissions.manage_roles
+        return interaction.user.guild_permissions.manage_roles
 
-        role_capitao = interaction.guild.get_role(role_capitao_id)
-        if role_capitao and role_capitao in interaction.user.roles:
-            return True
+    # ----------------------------------------------------
+    # TAREFA EM BACKGROUND: ALERTA NO PV DOS OFICIAIS
+    # ----------------------------------------------------
+    @tasks.loop(minutes=30)
+    async def check_recruits_promotion_loop(self):
+        """Verifica se recrutas completaram 1 semana (7 dias) de provação e avisa os Oficiais no PV."""
+        try:
+            eligible_recruits = await db.get_guards_eligible_for_promotion(days=7)
+            if not eligible_recruits:
+                return
 
-        return False
+            for recruit_data in eligible_recruits:
+                guild = self.bot.get_guild(recruit_data["guild_id"])
+                if not guild:
+                    continue
 
+                recruit_member = guild.get_member(recruit_data["user_id"])
+                if not recruit_member:
+                    continue
+
+                officers = await self._get_captains_and_commanders(guild)
+                if not officers:
+                    continue
+
+                days = recruit_data.get("days_in_service", 7)
+                joined_str = str(recruit_data.get("joined_at", ""))[:10]
+                char_name = recruit_data.get("char_name", recruit_member.display_name)
+
+                embed = clan_embed(
+                    "⚔️ COMUNICADO DA GUARDA: Recruta Apto para Promoção!",
+                    f"Saudações, Oficial da Guarnição!\n\n"
+                    f"O recruta {recruit_member.mention} (`{char_name}`) completou **{days} dias (1 semana)** de provação e serviço na **Guarda de Riften**!\n\n"
+                    f"📅 **Data de Alistamento:** `{joined_str}`\n"
+                    f"⏱️ **Tempo de Provação:** `{days} dias de guarda`\n"
+                    f"🎖️ **Patente Atual:** `Recruta`\n"
+                    f"📈 **Próxima Patente:** 🛡️ `Guarda` *(Soldado Veterano Juramentado)*\n\n"
+                    f"📜 *\"Muralhas não recuam. Riften forja lendas.\"*\n\n"
+                    f"👉 **Para efetivar a promoção militar, use:**\n"
+                    f"`/guarda_promover membro:{recruit_member.name}`"
+                )
+                embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/1069/1069189.png")
+                if recruit_member.display_avatar:
+                    embed.set_footer(text=f"Soldado: {char_name}", icon_url=recruit_member.display_avatar.url)
+
+                for officer in officers:
+                    try:
+                        await officer.send(embed=embed)
+                    except discord.HTTPException:
+                        pass
+
+                await db.mark_promotion_notified(recruit_data["user_id"], recruit_data["guild_id"])
+
+        except Exception as e:
+            print(f"[Aviso] Erro na tarefa de verificação de recrutas: {e}")
+
+    @check_recruits_promotion_loop.before_loop
+    async def before_recruit_loop(self):
+        await self.bot.wait_until_ready()
+
+    # ----------------------------------------------------
+    # CRIAÇÃO AUTOMÁTICA DOS CARGOS OFICIAIS
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="criar_cargos_guarda",
+        description="[Admin] Cria automaticamente no Discord todos os cargos oficiais da Hierarquia da Guarda de Riften."
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    async def criar_cargos_guarda(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+
+        created = []
+        already_exists = []
+
+        # Cria na ordem de precedência (do menor para o maior)
+        for rank in GUARD_RANKS:
+            existing = discord.utils.get(guild.roles, name=rank["name"])
+            if existing:
+                already_exists.append(rank["name"])
+            else:
+                try:
+                    role = await guild.create_role(
+                        name=rank["name"],
+                        color=rank["color"],
+                        hoist=True,
+                        reason="Criação da Hierarquia Oficial da Guarda de Riften"
+                    )
+                    created.append(role.name)
+                except discord.Forbidden:
+                    return await interaction.followup.send(
+                        embed=error_embed("Permissão Insuficiente", "O bot não possui permissão para criar cargos no servidor."),
+                        ephemeral=True
+                    )
+
+        desc = []
+        if created:
+            desc.append(f"✅ **Cargos Oficiais Criados ({len(created)}):**\n" + "\n".join(f"• `{c}`" for c in created))
+        if already_exists:
+            desc.append(f"ℹ️ **Já Existiam ({len(already_exists)}):**\n" + ", ".join(f"`{c}`" for c in already_exists))
+
+        desc.append(
+            "\n📜 **Estrutura Hierárquica Oficial:**\n"
+            "👑 **I. ALTO COMANDO:** `Lorde Comandante`\n"
+            "🐉 **II. COMANDANTES DE DIVISÃO:** `Comandante dos Cavaleiros Negros` | `Comandante das Fronteiras & Caça`\n"
+            "⚜️ **III. CORPO DE OFICIAIS:** `Alto-Capitão` | `Capitão` | `Mestre de Armas`\n"
+            "🛡️ **IV. TROPA & RECRUTAMENTO:** `Guarda` | `Recruta`"
+        )
+
+        embed = success_embed("Hierarquia Oficial da Guarda Configurada!", "\n\n".join(desc))
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    # ----------------------------------------------------
+    # QUADRO GERAL DA GUARDA (HIERARQUIA & DIVISÕES)
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="guarda_hierarquia",
+        description="Exibe o Quadro Oficial da Guarda de Riften dividido por Comandos e Divisões."
+    )
+    async def guarda_hierarquia(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        guild = interaction.guild
+
+        all_members = await db.get_all_clan_members(guild.id)
+
+        # Mapeia patentes
+        rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
+        outros_soldados: List[Dict] = []
+
+        for m in all_members:
+            rank_name = m.get("rank_name", "")
+            matched = False
+            for r in GUARD_RANKS:
+                if r["name"].lower() == rank_name.lower():
+                    rank_groups[r["name"]].append(m)
+                    matched = True
+                    break
+            if not matched and ("guarda" in rank_name.lower() or "recruta" in rank_name.lower() or "capit" in rank_name.lower()):
+                outros_soldados.append(m)
+
+        total_guardas = sum(len(v) for v in rank_groups.values()) + len(outros_soldados)
+
+        embed = clan_embed(
+            "🏰 COMUNICADO OFICIAL DA GUARDA DE RIFTEN",
+            "**\"MURALHAS NÃO RECUAM.\"**\n"
+            "*Por ordem do Alto Comando, é divulgada a hierarquia e o efetivo militar oficial da guarnição de Riften:*\n\n"
+            f"👥 **Efetivo Total da Guarda:** `{total_guardas}` combatentes juramentados\n"
+            f"───────────────────────────"
+        )
+
+        # I. ALTO COMANDO
+        alto_comando_text = []
+        lorde = rank_groups.get("Lorde Comandante", [])
+        if lorde:
+            for s in lorde:
+                alto_comando_text.append(f"• 👑 <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{format_service_time(s.get('joined_at'))}*")
+        else:
+            alto_comando_text.append("*Vago — Respondendo diretamente ao Trono de Riften.*")
+        embed.add_field(name="👑 I. ALTO COMANDO", value="\n".join(alto_comando_text) + "\n*Autoridade suprema do feudo.*", inline=False)
+
+        # II. COMANDANTES DE DIVISÃO
+        div_text = []
+        for div_rank in ["Comandante dos Cavaleiros Negros", "Comandante das Fronteiras & Caça"]:
+            info = get_guard_rank_info(div_rank)
+            mems = rank_groups.get(div_rank, [])
+            if mems:
+                m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems]
+                div_text.append(f"**{info['emoji']} {div_rank}:** {', '.join(m_lines)}")
+            else:
+                div_text.append(f"**{info['emoji']} {div_rank}:** *Posto disponível*")
+        embed.add_field(name="🐉 II. COMANDANTES DE DIVISÃO", value="\n".join(div_text), inline=False)
+
+        # III. CORPO DE OFICIAIS
+        oficiais_text = []
+        for of_rank in ["Alto-Capitão", "Capitão", "Mestre de Armas"]:
+            info = get_guard_rank_info(of_rank)
+            mems = rank_groups.get(of_rank, [])
+            count = len(mems)
+            if mems:
+                m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems[:4]]
+                if count > 4:
+                    m_lines.append(f"*+{count - 4} oficiais*")
+                oficiais_text.append(f"• **{info['emoji']} {of_rank} ({count}):** {', '.join(m_lines)}")
+            else:
+                oficiais_text.append(f"• **{info['emoji']} {of_rank} (0):** *Nenhum oficial*")
+        embed.add_field(name="⚜️ III. CORPO DE OFICIAIS", value="\n".join(oficiais_text), inline=False)
+
+        # IV. TROPA & RECRUTAMENTO
+        tropa_text = []
+        for tr_rank in ["Guarda", "Recruta"]:
+            info = get_guard_rank_info(tr_rank)
+            mems = rank_groups.get(tr_rank, [])
+            count = len(mems)
+            if mems:
+                s_lines = []
+                for s in mems[:6]:
+                    tempo_str = format_service_time(s.get("joined_at"))
+                    destaque = ""
+                    if tr_rank == "Recruta":
+                        try:
+                            dt = datetime.fromisoformat(str(s.get("joined_at")).replace("Z", "+00:00"))
+                            if dt.tzinfo is None:
+                                dt = dt.replace(tzinfo=timezone.utc)
+                            if (datetime.now(timezone.utc) - dt).days >= 7:
+                                destaque = " ⭐ **[Apto a Promoção!]**"
+                        except Exception:
+                            pass
+                    s_lines.append(f"• <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{tempo_str}*{destaque}")
+                if count > 6:
+                    s_lines.append(f"*...e mais {count - 6} soldados na linha de frente.*")
+                tropa_text.append(f"**{info['emoji']} {tr_rank} ({count}):**\n" + "\n".join(s_lines))
+            else:
+                tropa_text.append(f"**{info['emoji']} {tr_rank} (0):** *Sem soldados cadastrados*")
+
+        embed.add_field(name="🛡️ IV. TROPA & RECRUTAMENTO", value="\n\n".join(tropa_text), inline=False)
+
+        embed.set_footer(text="Quartel de Riften • \"Um cavaleiro de Riften equivale a 5. Riften forja lendas.\"")
+        await interaction.followup.send(embed=embed)
+
+    # ----------------------------------------------------
+    # PROMOÇÃO E REBAIXAMENTO MILITAR
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="guarda_promover",
+        description="[Oficial] Promove um soldado para a próxima patente oficial da Guarda de Riften."
+    )
+    @app_commands.describe(membro="Soldado a ser promovido")
+    async def guarda_promover(self, interaction: discord.Interaction, membro: discord.Member):
+        await interaction.response.defer()
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas **Oficiais, Comandantes** ou Administradores podem promover soldados!"),
+                ephemeral=True
+            )
+
+        member_data = await db.get_clan_member(membro.id, interaction.guild_id)
+        if not member_data:
+            return await interaction.followup.send(
+                embed=warning_embed("Não Registrado", f"{membro.mention} não possui cadastro na Guarda. Registre-o com `/cla_registrar` ou aprove o alistamento."),
+                ephemeral=True
+            )
+
+        cur_rank = member_data["rank_name"]
+        cur_info = get_guard_rank_info(cur_rank)
+        cur_tier = cur_info["tier"]
+
+        if cur_tier >= len(GUARD_RANKS):
+            return await interaction.followup.send(
+                embed=warning_embed("Posto Supremo", f"{membro.mention} já ocupa a autoridade máxima de 👑 **{cur_info['name']}**!"),
+                ephemeral=True
+            )
+
+        next_rank = GUARD_RANKS[cur_tier]  # Próxima patente na hierarquia
+        tempo_servico = format_service_time(member_data.get("joined_at"))
+
+        # 1. Atualiza no banco
+        await db.set_clan_rank(membro.id, interaction.guild_id, next_rank["name"])
+
+        # 2. Sincroniza cargos no Discord
+        await sync_guard_rank_role(interaction.guild, membro, next_rank["name"])
+
+        # 3. Atualiza apelido
+        try:
+            char_name = member_data.get("char_name", membro.display_name)
+            new_nick = f"[{next_rank['name']}] {char_name}"
+            await membro.edit(nick=new_nick[:32], reason=f"Promoção oficial por {interaction.user.name}")
+        except discord.Forbidden:
+            pass
+
+        embed = success_embed(
+            "🎉 Promoção Militar Decretada!",
+            f"🎖️ **Soldado:** {membro.mention} (`{member_data['char_name']}`)\n"
+            f"⏱️ **Tempo de Guarda:** `{tempo_servico}`\n"
+            f"📈 **Evolução:** {cur_info['emoji']} `{cur_info['name']}` ➔ {next_rank['emoji']} **{next_rank['name']}**\n"
+            f"🏛️ **Divisão:** `{next_rank['division']}`\n"
+            f"💰 **Soldo Base:** `{next_rank['soldo']:,} moedas`\n"
+            f"👑 **Promovido por:** {interaction.user.mention}\n\n"
+            f"📜 **Missão:** *{next_rank['desc']}*"
+        )
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(
+        name="guarda_rebaixar",
+        description="[Oficial] Aplica rebaixamento disciplinar de patente na Guarda de Riften."
+    )
+    @app_commands.describe(membro="Soldado a ser rebaixado", motivo="Motivo do rebaixamento / infração disciplinar")
+    async def guarda_rebaixar(self, interaction: discord.Interaction, membro: discord.Member, motivo: str = "Decisão do Comando"):
+        await interaction.response.defer()
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas **Oficiais, Comandantes** ou Administradores podem aplicar rebaixamento militar!"),
+                ephemeral=True
+            )
+
+        member_data = await db.get_clan_member(membro.id, interaction.guild_id)
+        if not member_data:
+            return await interaction.followup.send(
+                embed=warning_embed("Não Encontrado", f"{membro.mention} não possui cadastro militar ativo."),
+                ephemeral=True
+            )
+
+        cur_rank = member_data["rank_name"]
+        cur_info = get_guard_rank_info(cur_rank)
+        cur_tier = cur_info["tier"]
+
+        if cur_tier <= 1:
+            return await interaction.followup.send(
+                embed=warning_embed("Patente Mínima", f"{membro.mention} já está no posto inicial de 🗡️ **{cur_info['name']}**."),
+                ephemeral=True
+            )
+
+        prev_rank = GUARD_RANKS[cur_tier - 2]
+
+        await db.set_clan_rank(membro.id, interaction.guild_id, prev_rank["name"])
+        await sync_guard_rank_role(interaction.guild, membro, prev_rank["name"])
+
+        embed = warning_embed(
+            "🔻 Rebaixamento Disciplinar Aplicado",
+            f"🎖️ **Soldado:** {membro.mention} (`{member_data['char_name']}`)\n"
+            f"📉 **Rebaixamento:** {cur_info['emoji']} `{cur_info['name']}` ➔ {prev_rank['emoji']} **{prev_rank['name']}**\n"
+            f"📜 **Motivo:** *{motivo}*\n"
+            f"👑 **Oficial:** {interaction.user.mention}"
+        )
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(
+        name="guarda_definir_patente",
+        description="[Oficial] Atribui diretamente qualquer patente da Hierarquia Oficial da Guarda."
+    )
+    @app_commands.describe(
+        membro="Soldado a receber a patente",
+        patente="Patente oficial a ser definida"
+    )
+    @app_commands.choices(
+        patente=[
+            app_commands.Choice(name="🗡️ Recruta (Tropa & Recrutamento)", value="Recruta"),
+            app_commands.Choice(name="🛡️ Guarda (Tropa & Recrutamento)", value="Guarda"),
+            app_commands.Choice(name="🪖 Mestre de Armas (Corpo de Oficiais)", value="Mestre de Armas"),
+            app_commands.Choice(name="⚔️ Capitão (Corpo de Oficiais)", value="Capitão"),
+            app_commands.Choice(name="⚜️ Alto-Capitão (Corpo de Oficiais)", value="Alto-Capitão"),
+            app_commands.Choice(name="🐺 Comandante das Fronteiras & Caça", value="Comandante das Fronteiras & Caça"),
+            app_commands.Choice(name="🐉 Comandante dos Cavaleiros Negros", value="Comandante dos Cavaleiros Negros"),
+            app_commands.Choice(name="👑 Lorde Comandante (Alto Comando)", value="Lorde Comandante"),
+        ]
+    )
+    async def guarda_definir_patente(
+        self,
+        interaction: discord.Interaction,
+        membro: discord.Member,
+        patente: app_commands.Choice[str]
+    ):
+        await interaction.response.defer()
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas **Oficiais Superiores** ou Administradores podem definir patentes!"),
+                ephemeral=True
+            )
+
+        member_data = await db.get_clan_member(membro.id, interaction.guild_id)
+        char_name = member_data["char_name"] if member_data else membro.display_name
+
+        await db.register_or_update_clan_member(
+            user_id=membro.id,
+            guild_id=interaction.guild_id,
+            char_name=char_name,
+            rank_name=patente.value,
+            notes="Patente definida pelo Comando Militar"
+        )
+
+        await sync_guard_rank_role(interaction.guild, membro, patente.value)
+        rank_info = get_guard_rank_info(patente.value)
+
+        embed = success_embed(
+            "Patente Militar Oficial Definida!",
+            f"🎖️ **Soldado:** {membro.mention} (`{char_name}`)\n"
+            f"⚜️ **Patente:** {rank_info['emoji']} **{patente.value}**\n"
+            f"🏛️ **Divisão:** `{rank_info['division']}`\n"
+            f"💰 **Soldo Previsto:** `{rank_info['soldo']:,} moedas`\n"
+            f"👑 **Atribuído por:** {interaction.user.mention}"
+        )
+        await interaction.followup.send(embed=embed)
+
+    # ----------------------------------------------------
+    # TABELA DE SOLDOS & LEMBRETES NO PV
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="tabela_soldos",
+        description="Exibe a Tabela Oficial de Soldos Militares de Riften por Patente."
+    )
+    async def tabela_soldos(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+
+        embed = clan_embed(
+            "💰 Tabela Oficial de Soldos Militares — Riften",
+            "Remuneração estipulada pela Caserna e pelo Alto Comando para as forças militares de Riften:\n───────────────────────────"
+        )
+
+        current_division = ""
+        for r in reversed(GUARD_RANKS):
+            if r["division"] != current_division:
+                current_division = r["division"]
+                embed.add_field(name=f"🏛️ {current_division}", value="──────────────", inline=False)
+
+            embed.add_field(
+                name=f"{r['emoji']} {r['name']}",
+                value=f"💵 **Soldo:** `{r['soldo']:,} moedas`\n📝 *{r['desc']}*",
+                inline=True
+            )
+
+        embed.set_footer(text="Caserna de Riften • \"Muralhas não recuam\"")
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(
+        name="guarda_lembrete_soldos",
+        description="[Oficial] Envia lembrete no PV dos Capitães para pagar os soldos da Guarda."
+    )
+    async def guarda_lembrete_soldos(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas Oficiais ou Administradores podem disparar o alerta."),
+                ephemeral=True
+            )
+
+        guild = interaction.guild
+        officers = await self._get_captains_and_commanders(guild)
+        members = await db.get_all_clan_members(guild.id)
+        guard_count = len([m for m in members if any(r["name"].lower() in m.get("rank_name", "").lower() for r in GUARD_RANKS)])
+
+        total_estimado = sum(get_guard_rank_info(m.get("rank_name", ""))["soldo"] for m in members if any(r["name"].lower() in m.get("rank_name", "").lower() for r in GUARD_RANKS))
+
+        embed = clan_embed(
+            "💰 LEMBRETE DE TESOURARIA: Folha de Soldos da Guarda",
+            f"Saudações, Oficial!\n\n"
+            f"Lembrete para efetuar o pagamento regular dos soldos da **Guarda de Riften**.\n\n"
+            f"👥 **Efetivo Militar Ativo:** `{guard_count}` soldados juramentados\n"
+            f"💰 **Total Estimado da Folha:** `{total_estimado:,} Moedas de Ouro`\n\n"
+            f"👉 **Comando para pagar todos por patente:**\n"
+            f"`/pagar_folha_patentes`"
+        )
+        embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/2953/2953363.png")
+
+        sent_count = 0
+        for o in officers:
+            try:
+                await o.send(embed=embed)
+                sent_count += 1
+            except discord.HTTPException:
+                pass
+
+        await interaction.followup.send(
+            embed=success_embed(
+                "Lembretes de Soldo Enviados!",
+                f"Foram enviadas notificações no PV de **{sent_count} Oficial(is) / Capitão(ães)** da guarnição."
+            ),
+            ephemeral=True
+        )
+
+    @app_commands.command(
+        name="pagar_folha_patentes",
+        description="[Oficial] Paga automaticamente o soldo oficial de cada soldado de acordo com sua patente!"
+    )
+    @app_commands.describe(motivo="Motivo ou período do pagamento (ex: Soldo Semanal da Guarnição)")
+    async def pagar_folha_patentes(self, interaction: discord.Interaction, motivo: str = "Soldo Militar Oficial"):
+        await interaction.response.defer()
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas **Oficiais Superiores** ou Administradores podem emitir a folha de soldos!"),
+                ephemeral=True
+            )
+
+        members = await db.get_all_clan_members(interaction.guild_id)
+        if not members:
+            return await interaction.followup.send(
+                embed=warning_embed("Sem Guardas", "Nenhum membro registrado na hierarquia do servidor."),
+                ephemeral=True
+            )
+
+        total_pago = 0
+        pagos_count = 0
+        rank_breakdown = {}
+
+        for m in members:
+            rank_name = m.get("rank_name", "")
+            rank_info = get_guard_rank_info(rank_name)
+            soldo = rank_info["soldo"]
+
+            # Checa se é membro da guarda
+            if any(r["name"].lower() in rank_name.lower() for r in GUARD_RANKS):
+                await db.add_guard_payment(
+                    guild_id=interaction.guild_id,
+                    guard_id=m["user_id"],
+                    amount=soldo,
+                    paid_by=interaction.user.id,
+                    reason=f"{motivo} ({rank_info['name']})",
+                    currency="Moedas de Ouro"
+                )
+                total_pago += soldo
+                pagos_count += 1
+                rank_breakdown[rank_info["name"]] = rank_breakdown.get(rank_info["name"], 0) + 1
+
+        if pagos_count == 0:
+            return await interaction.followup.send(
+                embed=warning_embed("Nenhum Guarda Encontrado", "Nenhum soldado juramentado com patente foi localizado."),
+                ephemeral=True
+            )
+
+        try:
+            await db.add_treasury_transaction(
+                guild_id=interaction.guild_id,
+                trans_type="guard_salary",
+                amount=total_pago,
+                performed_by=interaction.user.id,
+                description=f"Folha Militar da Guarda ({pagos_count} combatentes): {motivo}"
+            )
+        except Exception:
+            pass
+
+        lines = [f"• **{k}:** `{v}` soldado(s)" for k, v in rank_breakdown.items()]
+
+        embed = success_embed(
+            "Folha Militar da Guarda Concluída! 🏰",
+            f"A remuneração oficial por patentes foi distribuída com sucesso pelos cofres da caserna!\n\n"
+            f"👥 **Total de Combatentes Pagos:** `{pagos_count}`\n"
+            f"💰 **Total Geral Desembolsado:** `{total_pago:,} Moedas de Ouro`\n"
+            f"👑 **Emitido por:** {interaction.user.mention}\n"
+            f"📜 **Motivo:** *{motivo}*\n\n"
+            f"📊 **Detalhamento por Patente:**\n" + "\n".join(lines)
+        )
+        await interaction.followup.send(embed=embed)
+
+    # ----------------------------------------------------
+    # PAGAMENTOS INDIVIDUAIS E HISTÓRICO
+    # ----------------------------------------------------
     @app_commands.command(name="pagar_guarda", description="Emite o pagamento de soldo ou bônus para um guarda.")
     @app_commands.describe(
         guarda="Guarda que receberá o pagamento",
@@ -49,9 +815,9 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
     ):
         await interaction.response.defer()
 
-        if not await self._check_captain_permission(interaction):
+        if not await self._check_commander_permission(interaction):
             return await interaction.followup.send(
-                embed=error_embed("Acesso Negado", "Apenas os **Capitães da Guarda** ou Administradores podem emitir pagamentos de soldo!"),
+                embed=error_embed("Acesso Negado", "Apenas os **Oficiais da Guarda** ou Administradores podem emitir pagamentos de soldo!"),
                 ephemeral=True
             )
 
@@ -61,7 +827,6 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
                 ephemeral=True
             )
 
-        # Registra o pagamento no banco de dados
         payment_id = await db.add_guard_payment(
             guild_id=interaction.guild_id,
             guard_id=guarda.id,
@@ -73,13 +838,12 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
 
         total_acumulado = await db.get_guard_total_received(interaction.guild_id, guarda.id)
 
-        # Embed de Recibo Oficial
         receipt_embed = clan_embed(
             f"💰 Recibo de Soldo #{payment_id} - Guarda de Riften",
             f"Pagamento emitido com sucesso pelos cofres da Capitania!"
         )
         receipt_embed.add_field(name="🛡️ Guarda Beneficiário", value=guarda.mention, inline=True)
-        receipt_embed.add_field(name="👑 Capitão Emissor", value=interaction.user.mention, inline=True)
+        receipt_embed.add_field(name="👑 Oficial Emissor", value=interaction.user.mention, inline=True)
         receipt_embed.add_field(name="💵 Valor do Soldo", value=f"**{valor:,}** {moeda}", inline=True)
         receipt_embed.add_field(name="📜 Motivo / Descrição", value=motivo, inline=True)
         receipt_embed.add_field(name="🏦 Total Histórico Recebido", value=f"**{total_acumulado:,}** {moeda}", inline=True)
@@ -89,19 +853,7 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
 
         await interaction.followup.send(embed=receipt_embed)
 
-        # Envia comprovante por DM ao guarda
-        try:
-            dm_embed = clan_embed(
-                "💰 Pagamento de Soldo Recebido!",
-                f"Saudações, soldado {guarda.name}!\n\n"
-                f"Você recebeu um pagamento de **{valor:,} {moeda}** referente a: *{motivo}*.\n"
-                f"Emitido pelo Capitão {interaction.user.mention}."
-            )
-            await guarda.send(embed=dm_embed)
-        except discord.HTTPException:
-            pass
-
-    @app_commands.command(name="pagar_folha_guarda", description="Efetua o pagamento do soldo em lote para todos os Guardas do servidor.")
+    @app_commands.command(name="pagar_folha_guarda", description="Efetua o pagamento do soldo fixo em lote para todos os Guardas.")
     @app_commands.describe(
         valor_por_guarda="Valor que cada guarda receberá",
         motivo="Motivo do pagamento coletivo",
@@ -116,9 +868,9 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
     ):
         await interaction.response.defer()
 
-        if not await self._check_captain_permission(interaction):
+        if not await self._check_commander_permission(interaction):
             return await interaction.followup.send(
-                embed=error_embed("Acesso Negado", "Apenas os **Capitães da Guarda** ou Administradores podem pagar a folha geral!"),
+                embed=error_embed("Acesso Negado", "Apenas os **Oficiais da Guarda** ou Administradores podem pagar a folha geral!"),
                 ephemeral=True
             )
 
@@ -170,38 +922,39 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
         )
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="extrato_guarda", description="Exibe o histórico de pagamentos e soldos recebidos por um guarda.")
+    @app_commands.command(name="extrato_guarda", description="Exibe o histórico de pagamentos e tempo de guarda de um soldado.")
     @app_commands.describe(guarda="Guarda cujo extrato deseja consultar (padrão: você mesmo)")
     async def extrato_guarda(self, interaction: discord.Interaction, guarda: Optional[discord.Member] = None):
         await interaction.response.defer()
         target = guarda or interaction.user
 
+        member_data = await db.get_clan_member(target.id, interaction.guild_id)
+        tempo_servico = format_service_time(member_data.get("joined_at")) if member_data else "Não registrado"
+        patente = member_data.get("rank_name", "Não alistado") if member_data else "Não alistado"
+
         payments = await db.get_guard_payments(interaction.guild_id, target.id)
         total = await db.get_guard_total_received(interaction.guild_id, target.id)
-
-        if not payments:
-            return await interaction.followup.send(
-                embed=clan_embed("Extrato de Soldos", f"{target.mention} ainda não possui registros de pagamentos de soldo."),
-                ephemeral=True
-            )
+        curr = payments[0]["currency_name"] if payments else "Moedas de Ouro"
 
         embed = clan_embed(
-            f"📜 Extrato de Soldos - {target.display_name}",
-            f"Histórico financeiro na Guarda de Riften:\n"
-            f"💰 **Total Acumulado:** `{total:,} {payments[0]['currency_name']}`\n"
+            f"📜 Extrato Militar — {target.display_name}",
+            f"Ficha de serviço e histórico financeiro na Guarda de Riften:\n\n"
+            f"🎖️ **Patente:** `{patente}`\n"
+            f"⏱️ **Tempo de Guarda:** `{tempo_servico}`\n"
+            f"💰 **Total de Soldos Recebidos:** `{total:,} {curr}`\n"
             f"───────────────────────────"
         )
         if target.display_avatar:
             embed.set_thumbnail(url=target.display_avatar.url)
 
-        lines = []
-        for p in payments[:10]:
-            data = str(p['created_at'])[:10]
-            lines.append(f"• **+{p['amount']:,} {p['currency_name']}** — *{p['reason']}* ({data})")
-
-        embed.description += "\n" + "\n".join(lines)
-        if len(payments) > 10:
-            embed.set_footer(text=f"Exibindo 10 de {len(payments)} pagamentos registrados")
+        if payments:
+            lines = []
+            for p in payments[:8]:
+                data = str(p['created_at'])[:10]
+                lines.append(f"• **+{p['amount']:,} {p['currency_name']}** — *{p['reason']}* ({data})")
+            embed.add_field(name="📋 Últimos Pagamentos", value="\n".join(lines), inline=False)
+        else:
+            embed.add_field(name="📋 Últimos Pagamentos", value="*Nenhum pagamento registrado ainda.*", inline=False)
 
         await interaction.followup.send(embed=embed)
 
@@ -209,9 +962,9 @@ class GuardPayrollCog(commands.Cog, name="Pagamentos da Guarda"):
     async def folha_historico(self, interaction: discord.Interaction):
         await interaction.response.defer()
 
-        if not await self._check_captain_permission(interaction):
+        if not await self._check_commander_permission(interaction):
             return await interaction.followup.send(
-                embed=error_embed("Acesso Negado", "Apenas os **Capitães da Guarda** ou Administradores podem visualizar o histórico geral da folha."),
+                embed=error_embed("Acesso Negado", "Apenas os **Oficiais da Guarda** ou Administradores podem visualizar o histórico geral da folha."),
                 ephemeral=True
             )
 

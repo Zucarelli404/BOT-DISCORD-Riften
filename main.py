@@ -186,25 +186,40 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
 
     elif category == "financial":
         embed = clan_embed(
-            "🏛️ Central de Ajuda — Tesouraria & Cofre Real de Riften",
-            "Controle das finanças públicas, arrecadação da cidade e soldos militares.\n───────────────────────────"
+            "🏛️ Central de Ajuda — Tesouraria & Hierarquia da Guarda",
+            "Gestão militar da guarnição, cadeia de comando e pagamentos de soldos.\n───────────────────────────"
         )
         embed.add_field(
-            name="💰 Cofre Real & Arrecadação",
+            name="🛡️ Hierarquia Militar & Promoções",
             value=(
-                "• `/painel_financeiro` — Publica o Painel Geral com saldo, cofre e botões interativos.\n"
-                "• `/tesouro_depositar [valor] [motivo]` — Registra entrada de moedas no Cofre Real.\n"
-                "• `/tesouro_sacar [valor] [motivo]` — Registra despesas públicas no cofre."
+                "• `/guarda_hierarquia` — Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
+                "• `/guarda_promover [membro]` — *(Oficial)* Promove para a próxima patente militar.\n"
+                "• `/guarda_rebaixar [membro]` — *(Oficial)* Rebaixa a patente militar de um soldado.\n"
+                "• `/guarda_definir_patente [membro] [patente]` — *(Oficial)* Atribui patente direta.\n"
+                "• `/criar_cargos_guarda` — *(Admin)* Cria todos os 8 cargos oficiais da Guarda.\n"
+                "• `/guarda_lembrete_soldos` — *(Oficial)* Envia lembrete de soldos no PV dos Capitães.\n"
+                "• *Hierarquia:* `Recruta` ➔ `Guarda` ➔ `Mestre de Armas` ➔ `Capitão` ➔ `Alto-Capitão` ➔ `Comandantes de Divisão` ➔ `Lorde Comandante`."
             ),
             inline=False
         )
         embed.add_field(
-            name="🛡️ Pagamentos da Guarda & Auditoria",
+            name="💰 Soldos & Folha Militar",
             value=(
-                "• `/pagar_guarda [guarda] [valor] [motivo]` — Emite recibo e pagamento de soldo.\n"
-                "• `/pagar_folha_guarda [valor] [motivo]` — Paga o soldo em lote para toda a tropa.\n"
+                "• `/tabela_soldos` — Exibe os valores padrão de soldo por patente militar.\n"
+                "• `/pagar_folha_patentes` — *(Capitão)* Paga todos os guardas conforme suas patentes.\n"
+                "• `/pagar_guarda [guarda] [valor]` — Emite pagamento de soldo avulso com recibo.\n"
+                "• `/pagar_folha_guarda [valor]` — Paga valor fixo em lote para toda a tropa.\n"
                 "• `/extrato_guarda [membro]` — Exibe o histórico de soldos recebidos pelo guarda.\n"
                 "• `/folha_historico` — Relatório geral dos lançamentos da Capitania."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="🏛️ Cofre Real da Cidade",
+            value=(
+                "• `/painel_financeiro` — Publica o Painel Geral com saldo do cofre e botões interativos.\n"
+                "• `/tesouro_depositar [valor] [motivo]` — Registra entrada de moedas no Cofre Real.\n"
+                "• `/tesouro_sacar [valor] [motivo]` — Registra despesas públicas da cidade."
             ),
             inline=False
         )

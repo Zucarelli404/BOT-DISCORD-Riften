@@ -35,7 +35,11 @@ class GuardApprovalView(discord.ui.View):
 
     @discord.ui.button(label="Aprovar Alistamento", style=discord.ButtonStyle.success, emoji="✅", custom_id="guard_btn:approve")
     async def approve_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer()
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer()
+            except discord.HTTPException:
+                pass
 
         if not await self._check_captain_permission(interaction):
             return await interaction.followup.send(
@@ -77,16 +81,23 @@ class GuardApprovalView(discord.ui.View):
                 char_name = field.value.replace("`", "").strip()
                 break
 
-        # 1. Atribui o cargo de Guarda ao membro
-        if applicant and role_guarda:
-            try:
-                await applicant.add_roles(role_guarda, reason=f"Alistamento aprovado pelo Capitão {interaction.user.name}")
-            except discord.Forbidden:
-                pass
+        # 1. Atribui os cargos de Guarda e Recruta da Guarda ao membro
+        if applicant:
+            roles_to_add = []
+            if role_guarda:
+                roles_to_add.append(role_guarda)
+            role_recruta = discord.utils.get(guild.roles, name="Recruta da Guarda")
+            if role_recruta:
+                roles_to_add.append(role_recruta)
+            if roles_to_add:
+                try:
+                    await applicant.add_roles(*roles_to_add, reason=f"Alistamento aprovado pelo Capitão {interaction.user.name}")
+                except discord.Forbidden:
+                    pass
 
         # 2. Atualiza Nickname do membro
         if applicant:
-            new_nick = f"[Guarda] {char_name}"
+            new_nick = f"[Recruta] {char_name}"
             try:
                 await applicant.edit(nick=new_nick[:32], reason=f"Aprovado na Guarda por {interaction.user.name}")
             except discord.Forbidden:
@@ -97,7 +108,7 @@ class GuardApprovalView(discord.ui.View):
             user_id=applicant_id,
             guild_id=guild.id,
             char_name=char_name,
-            rank_name="Guarda",
+            rank_name="Recruta da Guarda",
             notes=f"Alistamento aprovado por {interaction.user.name}"
         )
 
@@ -145,7 +156,11 @@ class GuardApprovalView(discord.ui.View):
 
     @discord.ui.button(label="Recusar Alistamento", style=discord.ButtonStyle.danger, emoji="❌", custom_id="guard_btn:reject")
     async def reject_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer()
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer()
+            except discord.HTTPException:
+                pass
 
         if not await self._check_captain_permission(interaction):
             return await interaction.followup.send(
@@ -371,15 +386,27 @@ class WelcomeClassView(discord.ui.View):
 
     @discord.ui.button(label="Cidadão", style=discord.ButtonStyle.primary, emoji="🏛️", custom_id="btn_class:cidadao")
     async def btn_cidadao(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(ClassRegistrationModal("cidadao"))
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_modal(ClassRegistrationModal("cidadao"))
+            except discord.HTTPException:
+                pass
 
     @discord.ui.button(label="Comerciante", style=discord.ButtonStyle.success, emoji="💰", custom_id="btn_class:comerciante")
     async def btn_comerciante(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(ClassRegistrationModal("comerciante"))
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_modal(ClassRegistrationModal("comerciante"))
+            except discord.HTTPException:
+                pass
 
     @discord.ui.button(label="Alistar-se como Guarda (Requer Capitão)", style=discord.ButtonStyle.danger, emoji="⚔️", custom_id="btn_class:guarda")
     async def btn_guarda(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(ClassRegistrationModal("guarda"))
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_modal(ClassRegistrationModal("guarda"))
+            except discord.HTTPException:
+                pass
 
 
 class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):

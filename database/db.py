@@ -74,10 +74,16 @@ class Database:
                     rank_name TEXT DEFAULT 'Recruta',
                     attendance_count INTEGER DEFAULT 0,
                     joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    promotion_notified INTEGER DEFAULT 0,
                     notes TEXT DEFAULT '',
                     PRIMARY KEY (user_id, guild_id)
                 );
             """)
+
+            try:
+                await db.execute("ALTER TABLE clan_members ADD COLUMN promotion_notified INTEGER DEFAULT 0;")
+            except Exception:
+                pass
 
             # 3. Eventos de Clã / Missões / Chamadas
             await db.execute("""
@@ -306,6 +312,29 @@ class Database:
             )
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
+
+    async def get_guards_eligible_for_promotion(self, days: int = 7) -> List[Dict[str, Any]]:
+        """Retorna recrutas que completaram X dias de serviço e ainda não foram notificados."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT *, CAST((julianday('now') - julianday(joined_at)) AS INTEGER) AS days_in_service
+                FROM clan_members
+                WHERE LOWER(rank_name) LIKE '%recruta%'
+                  AND (julianday('now') - julianday(joined_at)) >= ?
+                  AND promotion_notified = 0;
+            """, (days,))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def mark_promotion_notified(self, user_id: int, guild_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE clan_members
+                SET promotion_notified = 1
+                WHERE user_id = ? AND guild_id = ?
+            """, (user_id, guild_id))
+            await db.commit()
 
     # ==========================================
     # MÉTODOS: EVENTOS & PRESENÇA

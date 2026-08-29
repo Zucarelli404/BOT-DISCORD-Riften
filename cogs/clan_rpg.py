@@ -150,10 +150,14 @@ class ClanRPGCog(commands.Cog, name="Gestão de Clã & RPG"):
         if target.display_avatar:
             embed.set_thumbnail(url=target.display_avatar.url)
 
+        from cogs.guard_payroll import format_service_time
+        tempo_servico = format_service_time(member_data.get("joined_at"))
+
         embed.add_field(name="🗡️ Personagem", value=f"`{member_data['char_name']}`", inline=True)
         embed.add_field(name="🎖️ Patente / Classe", value=f"`{member_data['rank_name']}`", inline=True)
-        embed.add_field(name="🏆 Presenças em Eventos", value=f"`{member_data['attendance_count']}`", inline=True)
-        embed.add_field(name="📅 Data de Alistamento", value=f"`{str(member_data['joined_at'])[:10]}`", inline=True)
+        embed.add_field(name="⏱️ Tempo de Guarda", value=f"`{tempo_servico}`", inline=True)
+        embed.add_field(name="🏆 Presenças em Missões", value=f"`{member_data['attendance_count']}`", inline=True)
+        embed.add_field(name="📅 Data de Ingresso", value=f"`{str(member_data['joined_at'])[:10]}`", inline=True)
 
         # Busca dados de profissões
         prof_data = await db.get_member_professions(target.id, interaction.guild_id)
