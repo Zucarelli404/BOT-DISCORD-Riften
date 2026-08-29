@@ -5,6 +5,7 @@ Ponto de entrada principal do Bot de Gestão Discord (Riften).
 import sys
 import asyncio
 import logging
+from typing import Optional, List, Dict
 from pathlib import Path
 import discord
 from discord import app_commands
@@ -105,105 +106,334 @@ class RiftenBot(commands.Bot):
 bot = RiftenBot()
 
 
-@bot.tree.command(name="ajuda", description="Exibe a lista de comandos e guia de uso do bot Riften.")
-async def ajuda(interaction: discord.Interaction):
-    """Comando geral de ajuda com todos os recursos explicados."""
+# ==========================================
+# SISTEMA DE AJUDA MODULAR POR CATEGORIAS
+# ==========================================
+def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
+    """Gera o Embed específico para a categoria selecionada."""
+
+    if category == "shops":
+        embed = clan_embed(
+            "🏪 Central de Ajuda — Comércios, Imóveis & Trabalhadores Reais",
+            "Sistema completo de gestão comercial, propriedades e empregos reais do servidor.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🏷️ Mercado Imobiliário & Propriedades",
+            value=(
+                "• `/painel_imoveis` — Publica o catálogo visual de comércios à venda no canal.\n"
+                "• `/loja_comprar [id]` — Adquire um comércio que esteja anunciado à venda.\n"
+                "• `/loja_vender [id] [preco]` — Coloca a sua loja à venda no mercado da cidade.\n"
+                "• `/loja_retirar_venda [id]` — Cancela o anúncio de venda da sua propriedade.\n"
+                "• `/loja_criar [nome] [cat] [preco]` — *(Admin)* Funda novo comércio no mapa."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="💼 Gestão da Loja & Finanças Comerciais",
+            value=(
+                "• `/painel_loja [id]` — Abre o painel do proprietário com saldo, funcionários e atalhos.\n"
+                "• `/loja_depositar [id] [valor] [motivo]` — Adiciona moedas ao caixa da loja.\n"
+                "• `/loja_sacar [id] [valor] [motivo]` — Retira lucros do caixa do estabelecimento."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="👷 Gestão de Trabalhadores Reais & Folha",
+            value=(
+                "• `/loja_contratar [id] [membro] [cargo] [salario]` — Contrata jogador real com salário.\n"
+                "• `/loja_demitir [id] [membro]` — Encerra o contrato de um funcionário.\n"
+                "• `/loja_pagar_funcionario [id] [membro] [valor]` — Paga soldo pelo caixa da loja.\n"
+                "• `/loja_pagar_folha [id]` — Paga todos os funcionários da loja de uma vez.\n"
+                "• `/loja_trabalhadores [id]` — Lista a equipe de funcionários e seus ganhos."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="🔨 Para os Trabalhadores",
+            value=(
+                "• `/loja_bater_ponto [id] [atividade] [relatorio]` — Registra turno de trabalho ou produção.\n"
+                "• `/meus_empregos` — Consulta carteira de trabalho com todos os contratos e salários."
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "professions":
+        embed = clan_embed(
+            "⚒️ Central de Ajuda — Ofícios, Profissões & Níveis de Maestria",
+            "Especializações de trabalho com progressão de habilidades e cargos automáticos.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🌿 Coleta & 🔨 Artesanato",
+            value=(
+                "• `/painel_profissoes` — Publica o menu para membros escolherem suas profissões.\n"
+                "• `/minhas_profissoes` — Exibe suas profissões ativas e graus de maestria.\n"
+                "• `/criar_cargos_profissoes` — *(Admin)* Cria todos os cargos e níveis no Discord."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="⭐ Hierarquia de Maestria & Cargos",
+            value=(
+                "• `/profissao_definir_nivel [membro] [tipo] [nivel]` — *(Admin/Mestre)* Ajusta o nível.\n"
+                "• `/profissao_promover [membro] [tipo]` — *(Admin/Mestre)* Avança o membro de grau.\n\n"
+                "**Graus Disponíveis:**\n"
+                "⚪ `Novato` ➔ 🟢 `Aprendiz` ➔ 🔵 `Adepto` ➔ 🟣 `Especialista` ➔ 🟡 `Mestre`"
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "financial":
+        embed = clan_embed(
+            "🏛️ Central de Ajuda — Tesouraria & Cofre Real de Riften",
+            "Controle das finanças públicas, arrecadação da cidade e soldos militares.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="💰 Cofre Real & Arrecadação",
+            value=(
+                "• `/painel_financeiro` — Publica o Painel Geral com saldo, cofre e botões interativos.\n"
+                "• `/tesouro_depositar [valor] [motivo]` — Registra entrada de moedas no Cofre Real.\n"
+                "• `/tesouro_sacar [valor] [motivo]` — Registra despesas públicas no cofre."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="🛡️ Pagamentos da Guarda & Auditoria",
+            value=(
+                "• `/pagar_guarda [guarda] [valor] [motivo]` — Emite recibo e pagamento de soldo.\n"
+                "• `/pagar_folha_guarda [valor] [motivo]` — Paga o soldo em lote para toda a tropa.\n"
+                "• `/extrato_guarda [membro]` — Exibe o histórico de soldos recebidos pelo guarda.\n"
+                "• `/folha_historico` — Relatório geral dos lançamentos da Capitania."
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "clan_rpg":
+        embed = clan_embed(
+            "🏰 Central de Ajuda — Gestão de Clã & RPG",
+            "Estrutura militar, fichas de personagens, patentes e chamadas de missões.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🎖️ Membros & Hierarquia",
+            value=(
+                "• `/cla_perfil [membro]` — Exibe ficha completa, patente, presenças e profissões.\n"
+                "• `/cla_membros` — Lista todos os membros e suas patentes no clã.\n"
+                "• `/cla_registrar [membro] [nome_char] [patente]` — Cadastra membro na hierarquia.\n"
+                "• `/cla_promover [membro] [nova_patente]` — Promove membro na hierarquia.\n"
+                "• `/cla_rebaixar [membro] [nova_patente]` — Rebaixa a patente de um membro."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="⚔️ Eventos & Missões",
+            value=(
+                "• `/evento_criar [titulo] [descricao]` — Cria missão com botões de presença.\n"
+                "• `/evento_fechar [id]` — Finaliza a missão e credita +1 presença aos confirmados."
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "welcome":
+        embed = clan_embed(
+            "🎭 Central de Ajuda — Boas-Vindas & Classes de Cidadãos",
+            "Recepção de novos membros, alistamento com aprovação e cargos automáticos.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🚪 Entrada & Alistamento",
+            value=(
+                "• `/painel_boasvindas` — Painel com botões de Cidadão, Comerciante e Alistamento.\n"
+                "• `/registrar [membro] [nick] [classe]` — Registra manualmente um novo membro.\n"
+                "• *Fluxo de Guarda:* Alistamentos enviam pedido para o Quartel e exigem aprovação de Capitães."
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="🎨 Cargos & Seleção",
+            value=(
+                "• `/painel_cargos` — Cria painel de botões para membros escolherem cargos.\n"
+                "• `/cargo_dar` & `/cargo_remover` — Atribui ou remove cargos de membros."
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "tickets":
+        embed = clan_embed(
+            "📩 Central de Ajuda — Suporte & Sistema de Tickets",
+            "Atendimento privado com geração dinâmica de canais e histórico.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🎫 Atendimento Privado",
+            value=(
+                "• `/painel_ticket` — Publica o painel de abertura de suporte no canal.\n"
+                "• `🔒 Fechar Ticket` — Encerra o atendimento e arquiva o canal.\n"
+                "• `🙋 Assumir Atendimento` — Notifica que um atendente assumiu o chamado.\n"
+                "• `🗑️ Deletar Ticket` — Exclui definitivamente o canal de suporte."
+            ),
+            inline=False
+        )
+        return embed
+
+    elif category == "admin":
+        embed = clan_embed(
+            "⚙️ Central de Ajuda — Configurações Administrativas",
+            "Painel de configuração de canais, categorias e cargos do servidor.\n───────────────────────────"
+        )
+        embed.add_field(
+            name="🔧 Comandos de Configuração",
+            value=(
+                "• `/config_ver` — Visualiza todas as configurações ativas no servidor.\n"
+                "• `/config_classes` — Define os cargos das classes Cidadão, Comerciante e Guarda.\n"
+                "• `/config_guarda` — Define o cargo de Capitão e o canal do quartel/alistamento.\n"
+                "• `/config_boasvindas` — Define canal de entrada e cargo automático (Auto-Role).\n"
+                "• `/config_tickets` — Define categoria e cargo da equipe de suporte.\n"
+                "• `/config_logs` — Define o canal de auditoria geral do servidor."
+            ),
+            inline=False
+        )
+        return embed
+
+    # Padrão: Visão Geral / Menu Principal
     embed = clan_embed(
         "🛡️ Central de Ajuda & Guia - Riften Bot",
-        "Bem-vindo ao sistema de gestão! Aqui estão os comandos disponíveis categorizados por módulo:"
+        "Bem-vindo à central de comandos! Utilize o **menu de seleção abaixo** para navegar detalhadamente por cada módulo do bot:\n───────────────────────────"
     )
-
     embed.add_field(
-        name="🏪 Comércios, Imóveis & Trabalhadores Reais",
-        value=(
-            "• `/painel_imoveis` — Catálogo público com lojas e imóveis à venda.\n"
-            "• `/loja_comprar [id]` — Adquire um estabelecimento anunciado à venda.\n"
-            "• `/painel_loja [id]` — Painel do proprietário com saldo, funcionários e atalhos.\n"
-            "• `/loja_vender [id] [preco]` — Anuncia sua loja no mercado imobiliário.\n"
-            "• `/loja_contratar [id] [membro] [cargo] [salario]` — Contrata trabalhador real.\n"
-            "• `/loja_demitir [id] [membro]` — Encerra o contrato de um funcionário.\n"
-            "• `/loja_pagar_funcionario [id] [membro] [valor]` — Paga soldo pelo caixa da loja.\n"
-            "• `/loja_pagar_folha [id]` — Paga todos os funcionários ativos da loja de uma vez.\n"
-            "• `/loja_bater_ponto [id] [atividade] [relatorio]` — Trabalhador registra turno.\n"
-            "• `/meus_empregos` — Consulta carteira de trabalho e ganhos acumulados.\n"
-            "• `/loja_trabalhadores [id]` — Lista a equipe de funcionários da loja.\n"
-            "• `/loja_criar [nome] [categoria] [preco]` — *(Admin)* Funda novo comércio."
-        ),
-        inline=False
+        name="🏪 Comércios & Trabalhadores",
+        value="Lojas à venda, contratação de trabalhadores reais, salários e ponto.",
+        inline=True
     )
-
     embed.add_field(
-        name="🏛️ Gestão Financeira & Tesouraria Real",
-        value=(
-            "• `/painel_financeiro` — Publica o Painel Geral com saldo, cofre e botões interativos.\n"
-            "• `/tesouro_depositar [valor] [motivo]` — Registra entrada de moedas no Cofre.\n"
-            "• `/tesouro_sacar [valor] [motivo]` — Registra despesa/saque no Cofre Real.\n"
-            "• `/pagar_guarda [guarda] [valor] [motivo]` — Emite recibo e pagamento de soldo.\n"
-            "• `/pagar_folha_guarda [valor] [motivo]` — Paga o soldo em lote para toda a Guarda.\n"
-            "• `/extrato_guarda [membro]` — Exibe o histórico de soldos recebidos pelo guarda.\n"
-            "• `/folha_historico` — Relatório geral dos lançamentos da Capitania."
-        ),
-        inline=False
+        name="⚒️ Ofícios & Níveis",
+        value="Coleta, Artesanato e 5 graus de maestria (Novato a Mestre).",
+        inline=True
     )
-
     embed.add_field(
-        name="⚒️ Ofícios & Profissões (Coleta & Artesanato)",
-        value=(
-            "• `/criar_cargos_profissoes` — Cria automaticamente todos os cargos no servidor.\n"
-            "• `/painel_profissoes` — Publica o painel de seleção de Coleta & Artesanato.\n"
-            "• `/minhas_profissoes` — Exibe as profissões ativas do seu personagem."
-        ),
-        inline=False
+        name="🏛️ Tesouraria & Finanças",
+        value="Cofre Real, arrecadação, depósitos, saques e soldos da Guarda.",
+        inline=True
     )
-
     embed.add_field(
-        name="🏰 Gestão de Clã & RPG",
-        value=(
-            "• `/cla_perfil [membro]` — Exibe ficha, patente, presenças e profissões.\n"
-            "• `/cla_membros` — Lista todos os membros e suas patentes.\n"
-            "• `/cla_registrar` — Cadastra um novo membro na hierarquia.\n"
-            "• `/cla_promover` — Promove um membro para patente superior.\n"
-            "• `/cla_rebaixar` — Rebaixa a patente de um membro.\n"
-            "• `/evento_criar` — Cria missão/evento com botões de presença interativos.\n"
-            "• `/evento_fechar` — Finaliza o evento e computa as presenças."
-        ),
-        inline=False
+        name="🏰 Clã & RPG",
+        value="Fichas de personagem, patentes militares, eventos e presenças.",
+        inline=True
     )
-
     embed.add_field(
-        name="📩 Sistema de Tickets & Suporte",
-        value=(
-            "• `/painel_ticket` — Publica o painel de atendimento com botão no canal.\n"
-            "• *Botões no Ticket:* `🔒 Fechar`, `🙋 Assumir Atendimento`, `🗑️ Deletar`."
-        ),
-        inline=False
+        name="🎭 Boas-Vindas & Classes",
+        value="Painéis de entrada, fluxo de alistamento e auto-cargos.",
+        inline=True
     )
-
     embed.add_field(
-        name="🎭 Gestão de Cargos & Boas-Vindas",
-        value=(
-            "• `/painel_boasvindas` — Publica painel com botões de Cidadão, Comerciante e Alistamento.\n"
-            "• `/registrar [membro] [nick] [classe]` — Registra manualmente um membro.\n"
-            "• `/painel_cargos` — Cria painel de botões para membros escolherem cargos.\n"
-            "• `/cargo_dar` & `/cargo_remover` — Atribui ou remove cargos de membros."
-        ),
-        inline=False
+        name="📩 Tickets & Suporte",
+        value="Canais privados de atendimento e moderação de chamados.",
+        inline=True
     )
-
     embed.add_field(
-        name="⚙️ Configurações Administrativas",
-        value=(
-            "• `/config_ver` — Visualiza todas as configurações ativas.\n"
-            "• `/config_classes` — Define os cargos das classes Cidadão, Comerciante e Guarda.\n"
-            "• `/config_guarda` — Define o cargo de Capitão e o canal do quartel/alistamento.\n"
-            "• `/config_boasvindas` — Define canal de entrada e auto-role.\n"
-            "• `/config_tickets` — Define categoria e cargo de suporte.\n"
-            "• `/config_logs` — Define canal de auditoria do servidor."
-        ),
-        inline=False
+        name="⚙️ Configurações Staff",
+        value="Ajustes de canais, categorias e permissões do servidor.",
+        inline=True
     )
 
-    await interaction.response.send_message(embed=embed, ephemeral=True)
+    embed.set_footer(text="Selecione uma categoria no menu abaixo para ver os comandos detalhados")
+    return embed
+
+
+class HelpCategorySelect(discord.ui.Select):
+    def __init__(self):
+        options = [
+            discord.SelectOption(
+                label="Visão Geral / Menu Principal",
+                value="overview",
+                emoji="🏠",
+                description="Resumo de todos os módulos do bot"
+            ),
+            discord.SelectOption(
+                label="Comércios & Trabalhadores",
+                value="shops",
+                emoji="🏪",
+                description="Lojas à venda, contratação, salários e ponto"
+            ),
+            discord.SelectOption(
+                label="Ofícios, Profissões & Níveis",
+                value="professions",
+                emoji="⚒️",
+                description="Coleta, Artesanato, Maestria (Novato a Mestre)"
+            ),
+            discord.SelectOption(
+                label="Tesouraria & Finanças",
+                value="financial",
+                emoji="🏛️",
+                description="Cofre Real, depósitos, saques e soldos"
+            ),
+            discord.SelectOption(
+                label="Gestão de Clã & RPG",
+                value="clan_rpg",
+                emoji="🏰",
+                description="Fichas de membros, patentes e missões"
+            ),
+            discord.SelectOption(
+                label="Boas-Vindas & Classes",
+                value="welcome",
+                emoji="🎭",
+                description="Painéis de entrada e alistamento de guarda"
+            ),
+            discord.SelectOption(
+                label="Tickets & Suporte",
+                value="tickets",
+                emoji="📩",
+                description="Atendimento privado e controle de chamados"
+            ),
+            discord.SelectOption(
+                label="Configurações da Staff",
+                value="admin",
+                emoji="⚙️",
+                description="Canais de logs, auto-roles e categorias"
+            ),
+        ]
+        super().__init__(
+            placeholder="📖 Escolha uma categoria para ver os comandos...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="help_category_select"
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        selected_category = self.values[0]
+        embed = get_help_embed(selected_category, interaction.user)
+        await interaction.response.edit_message(embed=embed, view=self.view)
+
+
+class HelpNavView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=300)
+        self.add_item(HelpCategorySelect())
+
+
+@bot.tree.command(name="ajuda", description="Exibe a lista de comandos categorizada e interativa do bot Riften.")
+@app_commands.describe(categoria="Escolha uma categoria específica de comandos para consultar direto")
+@app_commands.choices(
+    categoria=[
+        app_commands.Choice(name="🏠 Visão Geral / Menu Principal", value="overview"),
+        app_commands.Choice(name="🏪 Comércios & Trabalhadores Reais", value="shops"),
+        app_commands.Choice(name="⚒️ Ofícios, Profissões & Níveis", value="professions"),
+        app_commands.Choice(name="🏛️ Tesouraria & Finanças Reais", value="financial"),
+        app_commands.Choice(name="🏰 Gestão de Clã & RPG", value="clan_rpg"),
+        app_commands.Choice(name="🎭 Boas-Vindas & Classes", value="welcome"),
+        app_commands.Choice(name="📩 Tickets & Suporte", value="tickets"),
+        app_commands.Choice(name="⚙️ Configurações Administrativas", value="admin"),
+    ]
+)
+async def ajuda(interaction: discord.Interaction, categoria: Optional[app_commands.Choice[str]] = None):
+    """Comando de ajuda categorizado com menu interativo."""
+    await interaction.response.defer(ephemeral=True)
+    cat_val = categoria.value if categoria else "overview"
+    embed = get_help_embed(cat_val, interaction.user)
+    view = HelpNavView()
+    await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
 
 def main():

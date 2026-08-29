@@ -158,10 +158,16 @@ class ClanRPGCog(commands.Cog, name="Gestão de Clã & RPG"):
         # Busca dados de profissões
         prof_data = await db.get_member_professions(target.id, interaction.guild_id)
         if prof_data:
-            g_prof = prof_data.get("gathering_prof") or "Nenhuma"
-            c_prof = prof_data.get("crafting_prof") or "Nenhuma"
-            embed.add_field(name="🌿 Coleta", value=f"`{g_prof}`", inline=True)
-            embed.add_field(name="🔨 Artesanato", value=f"`{c_prof}`", inline=True)
+            g_prof = prof_data.get("gathering_prof")
+            g_lvl = prof_data.get("gathering_level", "Novato")
+            c_prof = prof_data.get("crafting_prof")
+            c_lvl = prof_data.get("crafting_level", "Novato")
+
+            g_text = f"**{g_prof}** *({g_lvl})*" if g_prof else "*Nenhuma*"
+            c_text = f"**{c_prof}** *({c_lvl})*" if c_prof else "*Nenhuma*"
+
+            embed.add_field(name="🌿 Coleta", value=g_text, inline=True)
+            embed.add_field(name="🔨 Artesanato", value=c_text, inline=True)
 
         if member_data.get("notes"):
             embed.add_field(name="📜 Biografia / Notas", value=member_data['notes'], inline=False)

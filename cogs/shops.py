@@ -264,9 +264,10 @@ class RealEstateCatalogView(discord.ui.View):
         emoji="📜"
     )
     async def browse_shops(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
         shops = await db.get_shops_for_sale(interaction.guild_id)
         if not shops:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 embed=warning_embed(
                     "Nenhum Imóvel à Venda",
                     "No momento não há lojas ou terrenos comerciais disponíveis para compra no mercado de Riften."
@@ -290,12 +291,12 @@ class RealEstateCatalogView(discord.ui.View):
                     f"👑 **Vendedor:** {owner_text}\n"
                     f"⭐ **Nível:** {s['level']} | 📦 **Caixa:** `{s['balance']:,} moedas`\n"
                     f"📝 **Detalhes:** {desc}\n"
-                    f"👉 *Para comprar digite:* `/loja_comprar loja:#{s['shop_id']}`"
+                    f"👉 *Para comprar digite:* `/loja_comprar id_loja:{s['shop_id']}`"
                 ),
                 inline=False
             )
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @discord.ui.button(
         label="⚒️ Meus Empregos",
@@ -304,9 +305,10 @@ class RealEstateCatalogView(discord.ui.View):
         emoji="💼"
     )
     async def my_jobs(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
         jobs = await db.get_user_employments(interaction.guild_id, interaction.user.id)
         if not jobs:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 embed=warning_embed(
                     "Sem Empregos Ativos",
                     "Você ainda não foi contratado por nenhuma loja comercial. Procure um comerciante local para conseguir trabalho!"
@@ -333,7 +335,7 @@ class RealEstateCatalogView(discord.ui.View):
                 inline=False
             )
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @discord.ui.button(
         label="⏱️ Bater Ponto / Turno",
@@ -483,6 +485,7 @@ class ShopsCog(commands.Cog, name="Comércios & Trabalhadores"):
             )
             return
 
+        await interaction.response.defer(ephemeral=True)
         shops_for_sale = await db.get_shops_for_sale(interaction.guild_id)
         total_shops = len(await db.get_guild_shops(interaction.guild_id))
 
@@ -497,7 +500,7 @@ class ShopsCog(commands.Cog, name="Comércios & Trabalhadores"):
 
         embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/3081/3081840.png")
         await interaction.channel.send(embed=embed, view=RealEstateCatalogView())
-        await interaction.response.send_message("✅ Painel Imobiliário publicado com sucesso!", ephemeral=True)
+        await interaction.followup.send("✅ Painel Imobiliário publicado com sucesso!", ephemeral=True)
 
     # ----------------------------------------------------
     # COMPRA E VENDA DE COMÉRCIOS PELOS JOGADORES

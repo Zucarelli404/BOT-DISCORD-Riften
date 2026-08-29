@@ -142,10 +142,18 @@ class Database:
                     guild_id INTEGER NOT NULL,
                     gathering_prof TEXT DEFAULT NULL,
                     crafting_prof TEXT DEFAULT NULL,
+                    gathering_level TEXT DEFAULT 'Novato',
+                    crafting_level TEXT DEFAULT 'Novato',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (user_id, guild_id)
                 );
             """)
+
+            for col in ["gathering_level", "crafting_level"]:
+                try:
+                    await db.execute(f"ALTER TABLE member_professions ADD COLUMN {col} TEXT DEFAULT 'Novato';")
+                except Exception:
+                    pass
 
             # 8. Cofre Real & Tesouraria de Riften
             await db.execute("""
@@ -507,17 +515,32 @@ class Database:
             return dict(row) if row else None
 
     async def set_member_profession(
-        self, user_id: int, guild_id: int, prof_type: Literal["gathering", "crafting"], prof_name: str
+        self, user_id: int, guild_id: int, prof_type: str, prof_name: str
     ):
         col = "gathering_prof" if prof_type == "gathering" else "crafting_prof"
+        level_col = "gathering_level" if prof_type == "gathering" else "crafting_level"
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(f"""
-                INSERT INTO member_professions (user_id, guild_id, {col}, updated_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO member_professions (user_id, guild_id, {col}, {level_col}, updated_at)
+                VALUES (?, ?, ?, 'Novato', CURRENT_TIMESTAMP)
                 ON CONFLICT(user_id, guild_id) DO UPDATE SET
                     {col} = excluded.{col},
                     updated_at = CURRENT_TIMESTAMP;
             """, (user_id, guild_id, prof_name))
+            await db.commit()
+
+    async def set_member_profession_level(
+        self, user_id: int, guild_id: int, prof_type: str, level: str
+    ):
+        level_col = "gathering_level" if prof_type == "gathering" else "crafting_level"
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(f"""
+                INSERT INTO member_professions (user_id, guild_id, {level_col}, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    {level_col} = excluded.{level_col},
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, level))
             await db.commit()
 
     # ==========================================
