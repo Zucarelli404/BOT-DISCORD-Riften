@@ -360,6 +360,15 @@ class ClassRegistrationModal(discord.ui.Modal):
             rank_name=rank_name,
             notes=self.bio.value
         )
+        await db.set_player_profession(
+            user_id=member.id,
+            guild_id=guild.id,
+            profession="" if self.class_type == "cidadao" else "Comerciante",
+            category="Geral" if self.class_type == "cidadao" else "Artesanato",
+            char_name=self.char_name.value
+        )
+        if self.bio.value:
+            await db.set_player_lore(member.id, guild.id, self.bio.value)
 
         lore_messages = {
             "cidadao": "Você agora é um cidadão oficial de Riften! Aproveite os salões, tavernas e a vida na cidade.",

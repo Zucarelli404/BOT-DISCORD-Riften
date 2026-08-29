@@ -203,6 +203,42 @@ class AdminCog(commands.Cog, name="Administração"):
         embed = success_embed("Configuração da Guarda Atualizada", "\n".join(desc))
         await interaction.followup.send(embed=embed, ephemeral=True)
 
+    @app_commands.command(
+        name="sincronizar",
+        description="[Admin] Força a limpeza de comandos antigos e sincronização imediata no Discord."
+    )
+    @app_commands.describe(modo="Tipo de sincronização: servidor (imediato) ou global")
+    @app_commands.choices(
+        modo=[
+            app_commands.Choice(name="⚡ Servidor Atual (Instantâneo - Recomendado)", value="guild"),
+            app_commands.Choice(name="🌍 Global (Pode demorar para propagar no Discord)", value="global"),
+        ]
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    async def sincronizar(self, interaction: discord.Interaction, modo: app_commands.Choice[str] = None):
+        await interaction.response.defer(ephemeral=True)
+        tipo = modo.value if modo else "guild"
+        guild = interaction.guild
+
+        try:
+            if tipo == "guild":
+                self.bot.tree.copy_global_to(guild=guild)
+                synced = await self.bot.tree.sync(guild=guild)
+                embed = success_embed(
+                    "Sincronização do Servidor Concluída! ⚡",
+                    f"✅ **{len(synced)} Slash Commands** sincronizados e limpos instantaneamente no servidor **{guild.name}**!\n\n"
+                    f"💡 *Se o seu aplicativo do Discord estiver em cache, pressione `Ctrl + R` no PC ou reinicie o aplicativo no celular.*"
+                )
+            else:
+                synced = await self.bot.tree.sync()
+                embed = success_embed(
+                    "Sincronização Global Concluída! 🌍",
+                    f"✅ **{len(synced)} Slash Commands** sincronizados globalmente na API do Discord!"
+                )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        except Exception as e:
+            await interaction.followup.send(embed=error_embed("Erro na Sincronização", f"`{e}`"), ephemeral=True)
+
     # Tratador de erros de permissão
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.MissingPermissions):

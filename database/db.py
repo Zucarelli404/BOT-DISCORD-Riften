@@ -456,15 +456,16 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
 
-    async def get_user_clan(self, guild_id: int, user_id: int) -> Optional[Dict[str, Any]]:
+    async def get_user_clan(self, arg1: int, arg2: int) -> Optional[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute("""
                 SELECT c.*, cm.clan_role
                 FROM clan_members cm
                 JOIN clans c ON cm.clan_id = c.clan_id
-                WHERE cm.guild_id = ? AND cm.user_id = ?;
-            """, (guild_id, user_id))
+                WHERE (cm.guild_id = ? AND cm.user_id = ?)
+                   OR (cm.guild_id = ? AND cm.user_id = ?);
+            """, (arg1, arg2, arg2, arg1))
             row = await cursor.fetchone()
             return dict(row) if row else None
 

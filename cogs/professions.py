@@ -1,9 +1,8 @@
 """
-Cog de Gestão de Profissões e Níveis de Maestria para o Bot Riften.
-Regra Oficial:
-- Cada jogador possui 1 ÚNICA PROFISSÃO ativa por vez (podendo trocar no futuro).
-- O Nível de Maestria (Novato, Aprendiz, Adepto, Especialista, Mestre) é vinculado ao trabalho.
-- A Ficha Profissional contém: Nome / Profissão / Maestria / Lore (Opcional).
+Cog de Registro de Identidade e Profissões para o Bot Riften.
+- Registro de Identidade do Cidadão (Nome do Personagem, Cidadania).
+- Escolha de Profissão Única (Coleta, Artesanato/Comércio ou Guarda).
+- Alistamento Militar na Guarda perante os Capitães.
 """
 
 import discord
@@ -12,10 +11,12 @@ from discord.ext import commands
 from typing import Optional, List, Dict
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
-from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_CLAN, COLOR_WARNING
+from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_CLAN, COLOR_WARNING, COLOR_ERROR
 
 
-# Lista Oficial de Profissões de Riften
+# ==============================================================================
+# DEFINIÇÕES OFICIAIS DE PROFISSÕES & CARREIRAS DE RIFTEN
+# ==============================================================================
 GATHERING_PROFESSIONS = [
     {"name": "Minerador", "emoji": "⛏️", "desc": "Extração de minérios brutos e pedras preciosas", "cat": "Coleta"},
     {"name": "Pescador", "emoji": "🎣", "desc": "Pesca em lagos e rios para abastecer a cidade", "cat": "Coleta"},
@@ -49,25 +50,6 @@ MILITARY_PROFESSIONS = [
 ALL_PROFESSIONS = GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS + MILITARY_PROFESSIONS
 ALL_PROF_NAMES = [p["name"] for p in ALL_PROFESSIONS]
 
-# Níveis de Maestria Profissional (1 a 5)
-PROFESSION_LEVELS = [
-    {"name": "Novato", "emoji": "⚪", "rank": 1, "bar": "▰▱▱▱▱", "color": discord.Color.from_rgb(189, 195, 199), "desc": "Iniciante na profissão"},
-    {"name": "Aprendiz", "emoji": "🟢", "rank": 2, "bar": "▰▰▱▱▱", "color": discord.Color.from_rgb(46, 204, 113), "desc": "Domina as técnicas básicas"},
-    {"name": "Adepto", "emoji": "🔵", "rank": 3, "bar": "▰▰▰▱▱", "color": discord.Color.from_rgb(52, 152, 219), "desc": "Profissional competente e regular"},
-    {"name": "Especialista", "emoji": "🟣", "rank": 4, "bar": "▰▰▰▰▱", "color": discord.Color.from_rgb(155, 89, 182), "desc": "Alta habilidade e peças refinadas"},
-    {"name": "Mestre", "emoji": "🟡", "rank": 5, "bar": "▰▰▰▰▰", "color": discord.Color.from_rgb(241, 196, 15), "desc": "Autoridade máxima no ofício"},
-]
-
-LEVEL_NAMES = [lvl["name"] for lvl in PROFESSION_LEVELS]
-
-
-def get_level_info(level_name: str) -> Dict:
-    """Retorna os dados visuais do nível de maestria."""
-    for lvl in PROFESSION_LEVELS:
-        if lvl["name"].lower() == (level_name or "").lower():
-            return lvl
-    return PROFESSION_LEVELS[0]
-
 
 def get_profession_info(prof_name: str) -> Dict:
     """Retorna metadados da profissão."""
@@ -81,12 +63,11 @@ def get_profession_info(prof_name: str) -> Dict:
 
 
 async def detect_player_profession_from_discord(guild: discord.Guild, member: discord.Member) -> Dict[str, str]:
-    """Detecta automaticamente se o membro possui tags/cargos de Profissão ou Nível no Discord."""
+    """Detecta automaticamente se o membro possui cargos de Profissão no Discord."""
     member_role_names_lower = [r.name.lower() for r in member.roles]
 
     detected_prof = None
     detected_cat = None
-    detected_level = None
 
     # 1. Procura nas profissões de Coleta e Artesanato
     for p in GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS:
@@ -103,22 +84,14 @@ async def detect_player_profession_from_discord(guild: discord.Guild, member: di
                 detected_cat = p["cat"]
                 break
 
-    # 3. Procura por cargo de nível (Novato, Aprendiz, Adepto, Especialista, Mestre)
-    for lvl in reversed(PROFESSION_LEVELS):
-        if lvl["name"].lower() in member_role_names_lower:
-            detected_level = lvl["name"]
-            break
-
     return {
         "profession": detected_prof,
-        "category": detected_cat,
-        "level": detected_level
+        "category": detected_cat
     }
 
 
-async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.Member, new_prof: str, level_name: str):
-    """Sincroniza os cargos da profissão única e do nível de maestria no Discord."""
-    # 1. Remove qualquer outro cargo de profissão antigo
+async def sync_profession_roles(guild: discord.Guild, member: discord.Member, new_prof: str):
+    """Sincroniza os cargos da profissão única no Discord."""
     to_remove_profs = [r for r in member.roles if r.name in ALL_PROF_NAMES and r.name != new_prof]
     if to_remove_profs:
         try:
@@ -126,7 +99,6 @@ async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.
         except discord.Forbidden:
             pass
 
-    # 2. Adiciona o cargo da nova profissão
     target_prof_role = discord.utils.get(guild.roles, name=new_prof)
     if target_prof_role and target_prof_role not in member.roles:
         try:
@@ -134,119 +106,25 @@ async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.
         except discord.Forbidden:
             pass
 
-    # 3. Remove outros cargos de nível e adiciona o atual
-    to_remove_levels = [r for r in member.roles if r.name in set(LEVEL_NAMES) and r.name != level_name]
-    if to_remove_levels:
-        try:
-            await member.remove_roles(*to_remove_levels, reason="Atualização de nível de maestria")
-        except discord.Forbidden:
-            pass
-
-    target_lvl_role = discord.utils.get(guild.roles, name=level_name)
-    if target_lvl_role and target_lvl_role not in member.roles:
-        try:
-            await member.add_roles(target_lvl_role, reason="Atribuição de nível de maestria")
-        except discord.Forbidden:
-            pass
-
-
-async def build_character_sheet_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
-    """Gera o Embed rico da Ficha Oficial do Cidadão: Nome / Profissão / Maestria / Lore."""
-    prof_data = await db.get_player_profession(member.id, guild.id) or {}
-    discord_detected = await detect_player_profession_from_discord(guild, member)
-    
-    char_name = prof_data.get("char_name") or member.display_name
-    profession = prof_data.get("profession") or discord_detected.get("profession") or "Nenhuma declarada"
-    category = prof_data.get("category") or discord_detected.get("category") or ("Coleta" if any(p["name"] == profession for p in GATHERING_PROFESSIONS) else "Artesanato")
-    level = prof_data.get("level") or discord_detected.get("level") or "Novato"
-    lore = prof_data.get("lore") or ""
-
-    # Se a profissão ou nível foi detectada pelos cargos do Discord mas não estava no SQLite, auto-sincroniza
-    if discord_detected.get("profession") or discord_detected.get("level"):
-        try:
-            if discord_detected.get("profession"):
-                await db.set_player_profession(
-                    user_id=member.id,
-                    guild_id=guild.id,
-                    profession=profession,
-                    category=category,
-                    char_name=member.display_name
-                )
-            if discord_detected.get("level"):
-                await db.set_player_level(member.id, guild.id, level)
-        except Exception:
-            pass
-
-    p_info = get_profession_info(profession)
-    l_info = get_level_info(level)
-
-    clan_data = await db.get_user_clan(member.id, guild.id)
-    clan_name = clan_data["name"] if clan_data else None
-
-    embed = clan_embed(
-        f"📜 Ficha de Personagem — {char_name}",
-        f"Registro oficial de cidadania e maestria profissional em Riften:\n───────────────────────────"
-    )
-
-    # 1. Nome
-    embed.add_field(
-        name="👤 Nome do Cidadão",
-        value=f"{member.mention} (`{char_name}`)" + (f"\n👑 **Casa:** `{clan_name}`" if clan_name else ""),
-        inline=False
-    )
-
-    # 2. Profissão
-    if profession and profession != "Nenhuma declarada":
-        prof_display = f"{p_info['emoji']} **{profession}** `[{category}]`\n📝 *{p_info['desc']}*"
-    else:
-        prof_display = "❌ *Nenhuma profissão selecionada ainda.*\n👉 *Escolha uma profissão nos menus do painel!*"
-    
-    embed.add_field(name="⚒️ Profissão Única", value=prof_display, inline=False)
-
-    # 3. Maestria
-    embed.add_field(
-        name="⭐ Nível de Maestria",
-        value=(
-            f"{l_info['emoji']} **{l_info['name']}** (Grau {l_info['rank']}/5)\n"
-            f"📊 Progresso: `{l_info['bar']}`\n"
-            f"📖 *{l_info['desc']}*"
-        ),
-        inline=False
-    )
-
-    # 4. Lore (Opcional)
-    if lore.strip():
-        embed.add_field(name="📜 História & Lore do Personagem", value=f"*{lore}*", inline=False)
-    else:
-        embed.add_field(
-            name="📜 História & Lore (Opcional)",
-            value="*Nenhuma história registrada ainda.*\n*Clique no botão **✍️ Editar Lore** abaixo para registrar o passado do seu personagem!*",
-            inline=False
-        )
-
-    if member.display_avatar:
-        embed.set_thumbnail(url=member.display_avatar.url)
-
-    embed.set_footer(text="Riften • Livro Oficial de Cidadãos & Mestres")
-    return embed
-
 
 # ==============================================================================
-# MODAL PARA EDITAR A LORE DO PERSONAGEM
+# MODALS: REGISTRO DE IDENTIDADE & ALISTAMENTO NA GUARDA
 # ==============================================================================
-class LoreEditModal(discord.ui.Modal, title="História & Lore do Personagem"):
+class IdentityRegistrationModal(discord.ui.Modal, title="Registro de Identidade de Riften"):
+    char_name = discord.ui.TextInput(
+        label="Nome do Personagem no RPG",
+        placeholder="Digite como deseja ser chamado nas crônicas de Riften...",
+        min_length=2,
+        max_length=25,
+        required=True
+    )
     lore_input = discord.ui.TextInput(
-        label="História / Passado do Personagem",
+        label="História / Lore de Origem (Opcional)",
         style=discord.TextStyle.paragraph,
-        placeholder="Escreva aqui a origem, motivações ou biografia do seu personagem em Riften...",
-        required=True,
+        placeholder="Conte brevemente suas origens, motivações ou biografia...",
+        required=False,
         max_length=1500
     )
-
-    def __init__(self, current_lore: str = ""):
-        super().__init__()
-        if current_lore:
-            self.lore_input.default = current_lore
 
     async def on_submit(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
@@ -255,55 +133,141 @@ class LoreEditModal(discord.ui.Modal, title="História & Lore do Personagem"):
             except discord.HTTPException:
                 pass
 
-        new_lore = self.lore_input.value.strip()
-        await db.set_player_lore(interaction.user.id, interaction.guild_id, new_lore)
+        guild = interaction.guild
+        member = interaction.user
+        name_val = self.char_name.value.strip()
+        lore_val = self.lore_input.value.strip()
 
-        embed = await build_character_sheet_embed(interaction.guild, interaction.user)
-        view = CharacterSheetView(interaction.user.id)
-        await interaction.followup.send(
-            content="✅ **Sua história/lore foi registrada com sucesso!**",
-            embed=embed,
-            view=view,
-            ephemeral=True
+        # 1. Salva no SQLite
+        prof_data = await db.get_player_profession(member.id, guild.id) or {}
+        cur_prof = prof_data.get("profession", "")
+        cur_cat = prof_data.get("category", "")
+        
+        await db.set_player_profession(member.id, guild.id, cur_prof, cur_cat, name_val)
+        if lore_val:
+            await db.set_player_lore(member.id, guild.id, lore_val)
+
+        await db.register_or_update_clan_member(
+            user_id=member.id,
+            guild_id=guild.id,
+            char_name=name_val,
+            notes=lore_val
         )
+
+        # 2. Atualiza Nickname no Discord
+        try:
+            new_nick = f"[{cur_prof or 'Cidadão'}] {name_val}" if cur_prof else name_val
+            await member.edit(nick=new_nick[:32], reason="Registro de Identidade")
+        except discord.Forbidden:
+            pass
+
+        # 3. Atribui Cargo de Cidadão se configurado
+        settings = await db.get_guild_settings(guild.id) or {}
+        role_cid_id = settings.get("role_cidadao_id")
+        if role_cid_id:
+            role_cid = guild.get_role(role_cid_id)
+            if role_cid and role_cid not in member.roles:
+                try:
+                    await member.add_roles(role_cid, reason="Registro de Identidade")
+                except discord.Forbidden:
+                    pass
+
+        embed = success_embed(
+            "Identidade Registrada com Sucesso! 🪪",
+            f"👤 **Cidadão:** {member.mention}\n"
+            f"🗡️ **Nome de Personagem:** `{name_val}`\n"
+            f"🏛️ **Cidadania:** Cidadão Oficial de Riften\n"
+            + (f"\n📜 **História / Lore:**\n*{lore_val}*" if lore_val else "")
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+class GuardEnlistmentModal(discord.ui.Modal, title="Alistamento na Guarda de Riften"):
+    char_name = discord.ui.TextInput(
+        label="Nome do Personagem",
+        placeholder="Digite seu nome para o livro da caserna...",
+        min_length=2,
+        max_length=25,
+        required=True
+    )
+    motivation = discord.ui.TextInput(
+        label="Motivação & Experiência em Combate",
+        style=discord.TextStyle.paragraph,
+        placeholder="Por que deseja empunhar a espada e proteger as muralhas de Riften?",
+        required=True,
+        max_length=500
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except discord.HTTPException:
+                pass
+
+        guild = interaction.guild
+        member = interaction.user
+        settings = await db.get_guild_settings(guild.id) or {}
+
+        # 1. Verifica se já possui pedido pendente
+        pending = await db.get_pending_guard_application(guild.id, member.id)
+        if pending:
+            return await interaction.followup.send(
+                embed=warning_embed("Alistamento Já Enviado", "Você já possui um pedido de alistamento aguardando decisão dos Capitães!"),
+                ephemeral=True
+            )
+
+        guard_chan_id = settings.get("guard_requests_channel_id") or settings.get("log_channel_id")
+        guard_chan = guild.get_channel(guard_chan_id) if guard_chan_id else interaction.channel
+
+        role_cap_id = settings.get("role_capitao_id")
+        role_cap = guild.get_role(role_cap_id) if role_cap_id else None
+
+        app_embed = clan_embed(
+            "🛡️ Novo Pedido de Alistamento Militar",
+            f"Um novo voluntário apresentou-se aos portões da **Guarda de Riften**!"
+        )
+        app_embed.add_field(name="👤 Voluntário", value=member.mention, inline=True)
+        app_embed.add_field(name="🗡️ Nome de Personagem", value=f"`{self.char_name.value}`", inline=True)
+        app_embed.add_field(name="📜 Motivação Militar", value=self.motivation.value, inline=False)
+        app_embed.add_field(name="⏳ Status", value="*Aguardando avaliação dos Capitães da Guarda*", inline=False)
+
+        if member.display_avatar:
+            app_embed.set_thumbnail(url=member.display_avatar.url)
+
+        from cogs.welcome import GuardApprovalView
+        view = GuardApprovalView()
+        mention_str = role_cap.mention if role_cap else "⚔️ **Aos Capitães da Guarda:**"
+
+        try:
+            msg = await guard_chan.send(content=mention_str, embed=app_embed, view=view)
+            await db.create_guard_application(
+                guild_id=guild.id,
+                user_id=member.id,
+                char_name=self.char_name.value,
+                bio=self.motivation.value,
+                message_id=msg.id,
+                channel_id=guard_chan.id
+            )
+        except Exception:
+            return await interaction.followup.send(
+                embed=error_embed("Erro de Envio", "Não foi possível enviar a requisição ao canal da caserna."),
+                ephemeral=True
+            )
+
+        resp_embed = success_embed(
+            "Alistamento Encaminhado com Sucesso! ⚔️",
+            f"Saudações, `{self.char_name.value}`!\n\n"
+            f"Seu pedido de alistamento foi entregue aos **Capitães da Guarda**.\n"
+            f"Assim que for avaliado, você receberá a confirmação e sua patente de **Recruta**.\n\n"
+            f"⏳ *\"Muralhas não recuam. Aguarde o chamado!\"*"
+        )
+        await interaction.followup.send(embed=resp_embed, ephemeral=True)
 
 
 # ==============================================================================
-# VIEWS INTERATIVAS
+# VIEWS INTERATIVAS DO PAINEL CENTRAL DE OFÍCIOS
 # ==============================================================================
-class CharacterSheetView(discord.ui.View):
-    """View anexada à Ficha do Personagem."""
-    def __init__(self, user_id: int):
-        super().__init__(timeout=120)
-        self.user_id = user_id
-
-    @discord.ui.button(label="Editar Lore", style=discord.ButtonStyle.secondary, emoji="✍️")
-    async def edit_lore_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.user_id:
-            return await interaction.response.send_message("❌ Apenas o dono da ficha pode editar sua história.", ephemeral=True)
-        
-        prof_data = await db.get_player_profession(interaction.user.id, interaction.guild_id) or {}
-        current_lore = prof_data.get("lore", "")
-        await interaction.response.send_modal(LoreEditModal(current_lore))
-
-    @discord.ui.button(label="Definir Nível", style=discord.ButtonStyle.primary, emoji="⭐")
-    async def change_level_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.user_id:
-            return await interaction.response.send_message("❌ Apenas o dono da ficha pode definir seu nível.", ephemeral=True)
-        
-        view = LevelSelectionView(user_id=interaction.user.id)
-        embed = clan_embed(
-            "⭐ Definir Grau de Maestria Profissional",
-            "Selecione o grau de maestria correspondente ao seu trabalho atual:\n\n"
-            "⚪ **Novato:** Iniciante na profissão (Nível 1)\n"
-            "🟢 **Aprendiz:** Já domina o básico do ofício (Nível 2)\n"
-            "🔵 **Adepto:** Profissional habilitado e constante (Nível 3)\n"
-            "🟣 **Especialista:** Alta habilidade e peças refinadas (Nível 4)\n"
-            "🟡 **Mestre:** Autoridade máxima na arte e manufatura (Nível 5)"
-        )
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
-
-
 class GatheringSelect(discord.ui.Select):
     def __init__(self):
         options = [
@@ -316,7 +280,7 @@ class GatheringSelect(discord.ui.Select):
             for p in GATHERING_PROFESSIONS
         ]
         super().__init__(
-            placeholder="🌿 Escolha sua Profissão (Coleta)...",
+            placeholder="🌿 Escolha seu Ofício de Coleta...",
             min_values=1,
             max_values=1,
             options=options,
@@ -334,7 +298,6 @@ class GatheringSelect(discord.ui.Select):
         guild = interaction.guild
         member = interaction.user
 
-        # 1. Salva a nova profissão única no SQLite
         await db.set_player_profession(
             user_id=member.id,
             guild_id=guild.id,
@@ -343,20 +306,15 @@ class GatheringSelect(discord.ui.Select):
             char_name=member.display_name
         )
 
-        prof_data = await db.get_player_profession(member.id, guild.id) or {}
-        level = prof_data.get("level", "Novato")
-
-        # 2. Sincroniza cargos no Discord
-        await sync_profession_and_level_roles(guild, member, selected_prof, level)
-        lvl_info = get_level_info(level)
+        await sync_profession_roles(guild, member, selected_prof)
         p_info = get_profession_info(selected_prof)
 
         embed = success_embed(
-            "Profissão Ativa Definida!",
+            "Ofício de Coleta Definido!",
             f"👤 **Cidadão:** {member.mention}\n"
-            f"🌿 **Profissão Escolhida:** {p_info['emoji']} **{selected_prof}** `[Coleta]`\n"
-            f"⭐ **Nível de Maestria:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n\n"
-            f"ℹ️ *Esta é a sua profissão única ativa. Você pode trocá-la a qualquer momento!*"
+            f"🌿 **Profissão Ativa:** {p_info['emoji']} **{selected_prof}** `[Coleta]`\n"
+            f"📝 *{p_info['desc']}*\n\n"
+            f"📦 *O cargo **{selected_prof}** foi atribuído ao seu perfil no Discord!*"
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -373,7 +331,7 @@ class CraftingSelect(discord.ui.Select):
             for p in CRAFTING_PROFESSIONS
         ]
         super().__init__(
-            placeholder="🔨 Escolha sua Profissão (Artesanato / Comércio)...",
+            placeholder="🔨 Escolha seu Ofício de Artesanato / Comércio...",
             min_values=1,
             max_values=1,
             options=options,
@@ -391,7 +349,6 @@ class CraftingSelect(discord.ui.Select):
         guild = interaction.guild
         member = interaction.user
 
-        # 1. Salva a nova profissão única no SQLite
         await db.set_player_profession(
             user_id=member.id,
             guild_id=guild.id,
@@ -400,207 +357,56 @@ class CraftingSelect(discord.ui.Select):
             char_name=member.display_name
         )
 
-        prof_data = await db.get_player_profession(member.id, guild.id) or {}
-        level = prof_data.get("level", "Novato")
-
-        # 2. Sincroniza cargos no Discord
-        await sync_profession_and_level_roles(guild, member, selected_prof, level)
-        lvl_info = get_level_info(level)
+        await sync_profession_roles(guild, member, selected_prof)
         p_info = get_profession_info(selected_prof)
 
         embed = success_embed(
-            "Profissão Ativa Definida!",
-            f"👤 **Cidadão / Comerciante:** {member.mention}\n"
-            f"🔨 **Profissão Escolhida:** {p_info['emoji']} **{selected_prof}** `[Artesanato]`\n"
-            f"⭐ **Nível de Maestria:** {lvl_info['emoji']} **{lvl_info['name']}** `{lvl_info['bar']}`\n\n"
-            f"ℹ️ *Esta é a sua profissão única ativa. Você pode trocá-la a qualquer momento!*"
-        )
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-
-class LevelSelectionView(discord.ui.View):
-    """View para selecionar o grau de maestria profissional."""
-    def __init__(self, user_id: int):
-        super().__init__(timeout=60)
-        self.user_id = user_id
-
-        options = [
-            discord.SelectOption(
-                label=lvl["name"],
-                value=lvl["name"],
-                emoji=lvl["emoji"],
-                description=f"Grau {lvl['rank']}/5 • {lvl['desc']}"
-            )
-            for lvl in PROFESSION_LEVELS
-        ]
-
-        select = discord.ui.Select(
-            placeholder="⭐ Escolha seu Grau de Maestria...",
-            min_values=1,
-            max_values=1,
-            options=options,
-            custom_id="prof_level_select"
-        )
-        select.callback = self.level_selected
-        self.add_item(select)
-
-    async def level_selected(self, interaction: discord.Interaction):
-        if not interaction.response.is_done():
-            try:
-                await interaction.response.defer(ephemeral=True)
-            except discord.HTTPException:
-                pass
-
-        selected_level = interaction.data["values"][0]
-        guild = interaction.guild
-        member = interaction.user
-
-        await db.set_player_level(member.id, guild.id, selected_level)
-
-        prof_data = await db.get_player_profession(member.id, guild.id) or {}
-        prof_name = prof_data.get("profession", "")
-        await sync_profession_and_level_roles(guild, member, prof_name, selected_level)
-
-        lvl_info = get_level_info(selected_level)
-
-        embed = success_embed(
-            "Nível de Maestria Atualizado! ⭐",
-            f"👤 **Cidadão:** {member.mention}\n"
-            f"🏆 **Novo Grau:** {lvl_info['emoji']} **{selected_level}** (Grau {lvl_info['rank']}/5)\n"
-            f"📊 **Progresso:** `{lvl_info['bar']}`\n"
-            f"🎖️ **Cargo Discord:** O cargo `{selected_level}` foi atribuído ao seu perfil!\n\n"
-            f"✨ *Sua maestria no ofício de **{prof_name or 'Trabalhador'}** agora é reconhecida em Riften.*"
+            "Ofício de Artesanato Definido!",
+            f"👤 **Comerciante / Artesão:** {member.mention}\n"
+            f"🔨 **Profissão Ativa:** {p_info['emoji']} **{selected_prof}** `[Artesanato]`\n"
+            f"📝 *{p_info['desc']}*\n\n"
+            f"💰 *O cargo **{selected_prof}** foi atribuído ao seu perfil no Discord!*"
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 class ProfessionsPanelView(discord.ui.View):
-    """View persistente do painel central de Registro de Profissões."""
+    """View persistente unificada do Centro de Identidade & Ofícios de Riften."""
     def __init__(self):
         super().__init__(timeout=None)
         self.add_item(GatheringSelect())
         self.add_item(CraftingSelect())
 
     @discord.ui.button(
-        label="Minha Ficha",
-        style=discord.ButtonStyle.primary,
-        emoji="📜",
-        custom_id="prof_panel:my_sheet",
+        label="Registrar Identidade",
+        style=discord.ButtonStyle.secondary,
+        emoji="🪪",
+        custom_id="prof_panel:identity",
         row=2
     )
-    async def my_sheet_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not interaction.response.is_done():
-            try:
-                await interaction.response.defer(ephemeral=True)
-            except discord.HTTPException:
-                pass
-        embed = await build_character_sheet_embed(interaction.guild, interaction.user)
-        view = CharacterSheetView(interaction.user.id)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+    async def identity_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(IdentityRegistrationModal())
 
     @discord.ui.button(
-        label="Definir Nível",
-        style=discord.ButtonStyle.secondary,
-        emoji="⭐",
-        custom_id="prof_panel:set_level",
+        label="Alistar na Guarda",
+        style=discord.ButtonStyle.danger,
+        emoji="⚔️",
+        custom_id="prof_panel:enlist",
         row=2
     )
-    async def set_level_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not interaction.response.is_done():
-            try:
-                await interaction.response.defer(ephemeral=True)
-            except discord.HTTPException:
-                pass
-
-        view = LevelSelectionView(user_id=interaction.user.id)
-        embed = clan_embed(
-            "⭐ Definir Grau de Maestria Profissional",
-            "Selecione no menu abaixo o seu grau de especialização técnica no ofício:\n\n"
-            "⚪ **Novato:** Iniciante na profissão (Nível 1)\n"
-            "🟢 **Aprendiz:** Já domina o básico do ofício (Nível 2)\n"
-            "🔵 **Adepto:** Profissional habilitado e constante (Nível 3)\n"
-            "🟣 **Especialista:** Alta habilidade e peças refinadas (Nível 4)\n"
-            "🟡 **Mestre:** Autoridade máxima na arte e manufatura (Nível 5)"
-        )
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
-
-    @discord.ui.button(
-        label="Editar Lore",
-        style=discord.ButtonStyle.secondary,
-        emoji="✍️",
-        custom_id="prof_panel:edit_lore",
-        row=2
-    )
-    async def edit_lore_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        prof_data = await db.get_player_profession(interaction.user.id, interaction.guild_id) or {}
-        current_lore = prof_data.get("lore", "")
-        await interaction.response.send_modal(LoreEditModal(current_lore))
+    async def enlist_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(GuardEnlistmentModal())
 
 
-class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
-    """Módulo de registro de ofícios, níveis de maestria e fichas profissionais."""
+class ProfessionsCog(commands.Cog, name="Identidade & Ofícios"):
+    """Módulo central unificado de Identidade e Profissões."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
     @app_commands.command(
-        name="minha_ficha",
-        description="Exibe a sua ficha oficial: Nome, Profissão, Maestria e Lore."
-    )
-    @app_commands.describe(membro="Membro cuja ficha deseja consultar (padrão: você mesmo)")
-    async def minha_ficha(self, interaction: discord.Interaction, membro: Optional[discord.Member] = None):
-        await interaction.response.defer(ephemeral=True)
-        target = membro or interaction.user
-        embed = await build_character_sheet_embed(interaction.guild, target)
-        view = CharacterSheetView(target.id) if target.id == interaction.user.id else None
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
-
-    @app_commands.command(
-        name="definir_nivel_profissao",
-        description="[Admin/Mestre] Define o nível de maestria profissional de um cidadão diretamente no SQLite."
-    )
-    @app_commands.describe(
-        membro="Cidadão a ter o nível alterado",
-        nivel="Nível de maestria a ser definido"
-    )
-    @app_commands.choices(
-        nivel=[
-            app_commands.Choice(name="⚪ Novato (Nível 1)", value="Novato"),
-            app_commands.Choice(name="🟢 Aprendiz (Nível 2)", value="Aprendiz"),
-            app_commands.Choice(name="🔵 Adepto (Nível 3)", value="Adepto"),
-            app_commands.Choice(name="🟣 Especialista (Nível 4)", value="Especialista"),
-            app_commands.Choice(name="🟡 Mestre (Nível 5)", value="Mestre"),
-        ]
-    )
-    @app_commands.checks.has_permissions(manage_roles=True)
-    async def definir_nivel_profissao(
-        self,
-        interaction: discord.Interaction,
-        membro: discord.Member,
-        nivel: app_commands.Choice[str]
-    ):
-        await interaction.response.defer()
-
-        await db.set_player_level(membro.id, interaction.guild_id, nivel.value)
-        prof_data = await db.get_player_profession(membro.id, interaction.guild_id) or {}
-        prof_name = prof_data.get("profession", "")
-        await sync_profession_and_level_roles(interaction.guild, membro, prof_name, nivel.value)
-
-        lvl_info = get_level_info(nivel.value)
-
-        embed = success_embed(
-            "Nível de Maestria Definido! ⭐",
-            f"👤 **Cidadão:** {membro.mention}\n"
-            f"🏆 **Nível Atribuído:** {lvl_info['emoji']} **{nivel.value}** `{lvl_info['bar']}`\n"
-            f"⚒️ **Ofício Ativo:** `{prof_name or 'Não declarado'}`\n"
-            f"👑 **Definido por:** {interaction.user.mention}\n\n"
-            f"💾 *Salvo diretamente no banco SQLite e sincronizado no Discord.*"
-        )
-        await interaction.followup.send(embed=embed)
-
-    @app_commands.command(
         name="criar_cargos_profissoes",
-        description="Cria automaticamente todos os cargos de Coleta, Artesanato e os 5 Níveis de Maestria."
+        description="Cria automaticamente todos os cargos de Coleta e Artesanato de Riften no servidor."
     )
     @app_commands.checks.has_permissions(administrator=True)
     async def criar_cargos_profissoes(self, interaction: discord.Interaction):
@@ -613,21 +419,19 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
         color_gathering = discord.Color.from_rgb(106, 176, 76)
         color_crafting = discord.Color.from_rgb(230, 126, 34)
         all_profs = [(p["name"], color_gathering) for p in GATHERING_PROFESSIONS] + [(p["name"], color_crafting) for p in CRAFTING_PROFESSIONS]
-        all_levels = [(lvl["name"], lvl["color"]) for lvl in PROFESSION_LEVELS]
-        total_to_create = all_levels + all_profs
 
-        for name, color in total_to_create:
+        for name, color in all_profs:
             existing = discord.utils.get(guild.roles, name=name)
             if existing:
-                already_exists.append(name)
+                already_exists.append(f"`{name}`")
             else:
                 try:
                     role = await guild.create_role(
                         name=name,
                         color=color,
-                        reason="Criação automática de cargos de profissões e níveis de Riften"
+                        reason="Criação automática de cargos de profissões de Riften"
                     )
-                    created.append(role.name)
+                    created.append(f"`{role.name}`")
                 except discord.Forbidden:
                     return await interaction.followup.send(
                         embed=error_embed("Permissão Insuficiente", "O bot não possui permissão para criar cargos no servidor."),
@@ -636,54 +440,58 @@ class ProfessionsCog(commands.Cog, name="Profissões & Níveis"):
 
         desc = []
         if created:
-            desc.append(f"✅ **Cargos Criados ({len(created)}):**\n" + ", ".join(f"`{c}`" for c in created))
+            desc.append(f"✅ **Cargos Criados ({len(created)}):**\n" + ", ".join(created))
         if already_exists:
-            desc.append(f"ℹ️ **Já Existiam ({len(already_exists)}):**\n" + ", ".join(f"`{c}`" for c in already_exists))
+            desc.append(f"ℹ️ **Já Existiam ({len(already_exists)}):**\n" + ", ".join(already_exists))
 
-        desc.append(
-            "\n⭐ **Hierarquia de Níveis:**\n"
-            "⚪ `Novato` ➔ 🟢 `Aprendiz` ➔ 🔵 `Adepto` ➔ 🟣 `Especialista` ➔ 🟡 `Mestre`"
-        )
-
-        embed = success_embed("Cargos de Profissões e Níveis Configurados!", "\n\n".join(desc))
+        embed = success_embed("Cargos de Profissões Configurados!", "\n\n".join(desc))
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(
-        name="painel_profissoes",
-        description="Publica o painel de Profissões, Níveis de Maestria e Fichas de Personagem."
+        name="painel_registro",
+        description="Publica o Painel Unificado de Registro de Identidade e Ofícios de Riften."
     )
     @app_commands.describe(
-        titulo="Título do painel de profissões",
-        descricao="Texto de instruções sobre o mercado e ofícios"
+        titulo="Título do painel central",
+        descricao="Instruções de registro e cidadania"
     )
     @app_commands.checks.has_permissions(administrator=True)
-    async def painel_profissoes(
+    async def painel_registro(
         self,
         interaction: discord.Interaction,
-        titulo: str = "Registro de Habilidades & Ofícios",
+        titulo: str = "Registro Oficial de Riften — Identidade & Ofícios",
         descricao: str = (
-            "Declare sua profissão única na cidade e evolua sua maestria profissional:\n\n"
-            "🌿 **Profissões de Coleta:** Colete matérias-primas nobres na natureza.\n"
-            "🔨 **Profissões de Artesanato:** Forje armaduras, crie poções e fabrique mercadorias.\n\n"
-            "⭐ **Graus de Maestria:**\n"
-            "⚪ `Novato` ➔ 🟢 `Aprendiz` ➔ 🔵 `Adepto` ➔ 🟣 `Especialista` ➔ 🟡 `Mestre`\n\n"
+            "Seja bem-vindo(a) aos livros oficiais de **Riften**!\n\n"
+            "🪪 **1. Identidade & Cidadania:** Registre seu Nome e Cidadania de RPG.\n"
+            "🌿 **2. Profissões de Coleta:** Colete matérias-primas nobres na natureza.\n"
+            "🔨 **3. Artesanato & Comércio:** Forje armaduras, crie poções e negocie.\n"
+            "⚔️ **4. Carreira Militar:** Aliste-se na Guarda perante os Capitães.\n\n"
             "📌 *Regra:* Cada cidadão possui **1 profissão ativa** por vez (com possibilidade de troca).\n"
-            "👇 *Selecione sua Profissão abaixo ou use os botões para consultar sua ficha, definir seu nível ou editar sua lore:*"
+            "👇 *Selecione sua Profissão nos menus abaixo ou utilize os botões para registrar sua identidade e alistar-se:*"
         )
     ):
         await interaction.response.defer(ephemeral=True)
 
-        embed = clan_embed(f"🛡️⚒️ {titulo}", descricao)
-        embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/1046/1046857.png")
+        embed = clan_embed(f"🏰 {titulo}", descricao)
+        embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/2592/2592317.png")
         if interaction.guild.icon:
-            embed.set_footer(text=f"{interaction.guild.name} • Economia & Ofícios", icon_url=interaction.guild.icon.url)
+            embed.set_footer(text=f"{interaction.guild.name} • Registro & Ofícios", icon_url=interaction.guild.icon.url)
 
         view = ProfessionsPanelView()
         await interaction.channel.send(embed=embed, view=view)
         await interaction.followup.send(
-            embed=success_embed("Painel Publicado!", f"O painel foi enviado no canal {interaction.channel.mention}."),
+            embed=success_embed("Painel Publicado!", f"O painel foi enviado com sucesso em {interaction.channel.mention}."),
             ephemeral=True
         )
+
+    # Alias /painel_profissoes mantido para compatibilidade
+    @app_commands.command(
+        name="painel_profissoes",
+        description="Publica o painel de Identidade e Profissões."
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    async def painel_profissoes(self, interaction: discord.Interaction):
+        await self.painel_registro.callback(self, interaction)
 
 
 async def setup(bot: commands.Bot):

@@ -594,21 +594,15 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
         embed.add_field(name="🏆 Presenças em Missões", value=f"`{member_data['attendance_count']}` eventos", inline=True)
         embed.add_field(name="📅 Data de Ingresso", value=f"`{str(member_data['joined_at'])[:10]}`", inline=True)
 
-        # Profissões
-        prof_data = await db.get_member_professions(target.id, interaction.guild_id)
-        if prof_data:
-            g_prof = prof_data.get("gathering_prof")
-            g_lvl = prof_data.get("gathering_level", "Novato")
-            c_prof = prof_data.get("crafting_prof")
-            c_lvl = prof_data.get("crafting_level", "Novato")
-
-            g_text = f"**{g_prof}** *({g_lvl})*" if g_prof else "*Nenhuma*"
-            c_text = f"**{c_prof}** *({c_lvl})*" if c_prof else "*Nenhuma*"
-
-            embed.add_field(name="🌿 Ofício de Coleta", value=g_text, inline=True)
-            embed.add_field(name="🔨 Ofício de Artesanato", value=c_text, inline=True)
-
-        if member_data.get("notes"):
+        # Profissão Única
+        prof_data = await db.get_player_profession(target.id, interaction.guild_id)
+        if prof_data and prof_data.get("profession"):
+            p_name = prof_data["profession"]
+            p_cat = prof_data.get("category", "Geral")
+            embed.add_field(name="⚒️ Profissão Ativa", value=f"**{p_name}** `[{p_cat}]`", inline=True)
+            if prof_data.get("lore"):
+                embed.add_field(name="📜 História & Lore", value=f"*{prof_data['lore']}*", inline=False)
+        elif member_data.get("notes"):
             embed.add_field(name="📜 Biografia / Anotações", value=member_data['notes'], inline=False)
 
         await interaction.followup.send(embed=embed)
