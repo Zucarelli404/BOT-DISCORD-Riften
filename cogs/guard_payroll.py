@@ -19,7 +19,8 @@ from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import (
     COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN,
-    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL
+    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
+    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
 
 
@@ -112,10 +113,12 @@ GUARD_RANK_NAMES = [r["name"] for r in GUARD_RANKS]
 
 # Mapeamento Oficial de IDs / Tags do Discord para Patentes da Guarda
 ROLE_ID_TO_RANK = {
-    ROLE_ID_GUARDA: "Guarda",
-    ROLE_ID_CAPITAO: "Capitão",
-    ROLE_ID_CAPITAO_REAL: "Capitão",
+    ROLE_ID_LORDE_COMANDANTE: "Lorde Comandante",
     ROLE_ID_GUARDA_REAL: "Comandante da Guarda Real",
+    ROLE_ID_CAPITAO_REAL: "Capitão",
+    ROLE_ID_CAPITAO: "Capitão",
+    ROLE_ID_MESTRE_DE_ARMAS: "Mestre de Armas",
+    ROLE_ID_GUARDA: "Guarda",
 }
 
 
@@ -213,6 +216,8 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         "guarda de riften": "Guarda",
         "guarda": "Guarda",
         "mestre de armas": "Mestre de Armas",
+        "mestre das armas": "Mestre de Armas",
+        "mestre de arma": "Mestre de Armas",
         "capitão da guarda": "Capitão",
         "capitão": "Capitão",
         "capitao da guarda": "Capitão",
@@ -228,6 +233,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         "comandante dos cavaleiros negros": "Comandante da Guarda Real",
         "cavaleiros negros": "Comandante da Guarda Real",
         "lorde comandante": "Lorde Comandante",
+        "lord comandante": "Lorde Comandante",
     }
 
     all_guards: Dict[int, Dict] = {}
@@ -249,38 +255,33 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         if member.bot:
             continue
 
-        matched_rank = None
+        matched_ranks = []
 
         # Prioridade 1: Mapeamento por ID de cargo / Tag oficial
         for r in member.roles:
             if r.id in ROLE_ID_TO_RANK:
-                matched_rank = ROLE_ID_TO_RANK[r.id]
-                break
+                matched_ranks.append(get_guard_rank_info(ROLE_ID_TO_RANK[r.id]))
 
         # Prioridade 2: Cargos configurados no banco
-        if not matched_rank:
-            for r in member.roles:
-                if role_capitao_id and r.id == role_capitao_id:
-                    matched_rank = "Capitão"
-                    break
-                elif role_guarda_id and r.id == role_guarda_id:
-                    matched_rank = "Guarda"
-                    break
+        for r in member.roles:
+            if role_capitao_id and r.id == role_capitao_id:
+                matched_ranks.append(get_guard_rank_info("Capitão"))
+            elif role_guarda_id and r.id == role_guarda_id:
+                matched_ranks.append(get_guard_rank_info("Guarda"))
 
         # Prioridade 3: Varredura por nome/aliases de cargos
-        if not matched_rank:
-            member_role_names = [r.name.lower() for r in member.roles]
-            for official_rank in reversed(GUARD_RANKS):
-                canon_name = official_rank["name"]
-                for r_name in member_role_names:
-                    if role_aliases.get(r_name) == canon_name:
-                        matched_rank = canon_name
-                        break
-                if matched_rank:
-                    break
+        member_role_names = [r.name.lower() for r in member.roles]
+        for r_name in member_role_names:
+            if r_name in role_aliases:
+                matched_ranks.append(get_guard_rank_info(role_aliases[r_name]))
 
-        if matched_rank:
-            if member.id not in all_guards:
+        if matched_ranks:
+            # Seleciona a patente de MAIOR TIER (ex: se o player possui Guarda + Mestre de Armas/Capitão, vai para a patente superior)
+            best_rank = max(matched_ranks, key=lambda x: x["tier"])
+            matched_rank = best_rank["name"]
+
+            existing = all_guards.get(member.id)
+            if not existing or get_guard_rank_info(existing.get("rank_name", ""))["tier"] <= best_rank["tier"]:
                 all_guards[member.id] = {
                     "user_id": member.id,
                     "char_name": member.display_name,
@@ -487,17 +488,22 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     async def _get_captains_and_commanders(self, guild: discord.Guild) -> List[discord.Member]:
         officer_roles = [
             "Lorde Comandante",
+            "Lord Comandante",
             "Comandante da Guarda Real",
             "Guarda Real",
             "Comandante dos Cavaleiros Negros",
             "Comandante das Fronteiras & Caça",
             "Alto-Capitão",
-            "Capitão"
+            "Capitão",
+            "Mestre de Armas",
+            "Mestre das Armas"
         ]
         officer_role_ids = {
-            ROLE_ID_CAPITAO,
+            ROLE_ID_LORDE_COMANDANTE,
+            ROLE_ID_GUARDA_REAL,
             ROLE_ID_CAPITAO_REAL,
-            ROLE_ID_GUARDA_REAL
+            ROLE_ID_CAPITAO,
+            ROLE_ID_MESTRE_DE_ARMAS
         }
         officers = set()
 
@@ -530,6 +536,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
 
         officer_role_names = {
             "lorde comandante",
+            "lord comandante",
             "comandante da guarda real",
             "guarda real",
             "comandante dos cavaleiros negros",
@@ -537,12 +544,16 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             "alto-capitão",
             "alto capitão",
             "capitão",
-            "capitao"
+            "capitao",
+            "mestre de armas",
+            "mestre das armas"
         }
         officer_role_ids = {
-            ROLE_ID_CAPITAO,
+            ROLE_ID_LORDE_COMANDANTE,
+            ROLE_ID_GUARDA_REAL,
             ROLE_ID_CAPITAO_REAL,
-            ROLE_ID_GUARDA_REAL
+            ROLE_ID_CAPITAO,
+            ROLE_ID_MESTRE_DE_ARMAS
         }
 
         user_role_ids = {r.id for r in interaction.user.roles}

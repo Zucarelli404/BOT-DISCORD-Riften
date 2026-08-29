@@ -10,7 +10,8 @@ from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import (
     COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN,
-    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL
+    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
+    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
 
 
@@ -19,14 +20,20 @@ class GuardApprovalView(discord.ui.View):
         super().__init__(timeout=None)
 
     async def _check_captain_permission(self, interaction: discord.Interaction) -> bool:
-        """Verifica se o usuário que clicou é Capitão/Comandante da Guarda ou Administrador."""
+        """Verifica se o usuário que clicou é Oficial/Capitão/Comandante da Guarda ou Administrador."""
         if interaction.user.guild_permissions.administrator:
             return True
 
         settings = await db.get_guild_settings(interaction.guild_id) or {}
         role_capitao_id = settings.get("role_capitao_id")
 
-        captain_role_ids = {ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL}
+        captain_role_ids = {
+            ROLE_ID_LORDE_COMANDANTE,
+            ROLE_ID_GUARDA_REAL,
+            ROLE_ID_CAPITAO_REAL,
+            ROLE_ID_CAPITAO,
+            ROLE_ID_MESTRE_DE_ARMAS
+        }
         if role_capitao_id:
             captain_role_ids.add(role_capitao_id)
 
@@ -36,8 +43,9 @@ class GuardApprovalView(discord.ui.View):
 
         officer_names = {
             "capitão", "capitão da guarda", "capitao", "capitao da guarda",
-            "alto-capitão", "alto capitão", "lorde comandante",
-            "comandante da guarda real", "guarda real", "comandante dos cavaleiros negros"
+            "alto-capitão", "alto capitão", "lorde comandante", "lord comandante",
+            "comandante da guarda real", "guarda real", "comandante dos cavaleiros negros",
+            "mestre de armas", "mestre das armas"
         }
         user_role_names = {r.name.lower() for r in interaction.user.roles}
         if officer_names.intersection(user_role_names):
