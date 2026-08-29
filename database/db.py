@@ -215,7 +215,7 @@ class Database:
                 );
             """)
 
-            # 10. Comércios & Lojas do Reino
+            # 10. Comércios & Lojas do Reino / Casas Nobres
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS shops (
                     shop_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -224,13 +224,20 @@ class Database:
                     category TEXT NOT NULL, -- 'Ferraria', 'Alquimia', 'Taverna', 'Alfaiataria', 'Marcenaria', 'Armazém Geral', etc.
                     description TEXT DEFAULT '',
                     owner_id INTEGER DEFAULT NULL, -- NULL se pertencer ao Reino / sem dono
+                    clan_id INTEGER DEFAULT NULL,  -- Casa Nobre / Clã proprietário do comércio
                     sale_price INTEGER DEFAULT 0,  -- Preço de compra se à venda
                     is_for_sale INTEGER DEFAULT 1, -- 1 = à venda, 0 = não está à venda
                     balance INTEGER DEFAULT 0,     -- Saldo/Cofre próprio da loja
                     level INTEGER DEFAULT 1,       -- Nível/Evolução da loja
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (clan_id) REFERENCES clans (clan_id) ON DELETE SET NULL
                 );
             """)
+
+            try:
+                await db.execute("ALTER TABLE shops ADD COLUMN clan_id INTEGER DEFAULT NULL;")
+            except Exception:
+                pass
 
             # 11. Trabalhadores Reais Contratados pelas Lojas
             await db.execute("""
@@ -299,11 +306,25 @@ class Database:
                 );
             """)
 
-            for col in ["char_name", "profession", "category", "level", "lore"]:
-                try:
-                    await db.execute(f"ALTER TABLE member_professions ADD COLUMN {col} TEXT DEFAULT '';")
-                except Exception:
-                    pass
+            # 14. Mural de Encomendas & Pedidos para Produtores / Coletores
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS market_orders (
+                    order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    requester_id INTEGER NOT NULL,
+                    item_title TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'Coleta',
+                    reward TEXT DEFAULT '',
+                    deadline TEXT DEFAULT '',
+                    details TEXT DEFAULT '',
+                    status TEXT DEFAULT 'open',
+                    claimed_by INTEGER DEFAULT NULL,
+                    channel_id INTEGER DEFAULT NULL,
+                    message_id INTEGER DEFAULT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TIMESTAMP DEFAULT NULL
+                );
+            """)
 
             await db.commit()
 
@@ -861,94 +882,152 @@ class Database:
             }
 
     # ==========================================
-    # MÉTODOS: COMÉRCIOS & LOJAS À VENDA
+    # MÉTODOS: COMÉRCIOS & CASAS NOBRES
     # ==========================================
     async def create_shop(
         self, guild_id: int, name: str, category: str, description: str = "",
-        sale_price: int = 0, owner_id: Optional[int] = None, is_for_sale: int = 1
+        sale_price: int = 0, owner_id: Optional[int] = None, is_for_sale: int = 1,
+        clan_id: Optional[int] = None
     ) -> int:
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute("""
-                INSERT INTO shops (guild_id, name, category, description, sale_price, owner_id, is_for_sale)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (guild_id, name, category, description, sale_price, owner_id, is_for_sale))
+                INSERT INTO shops (guild_id, name, category, description, sale_price, owner_id, is_for_sale, clan_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (guild_id, name, category, description, sale_price, owner_id, is_for_sale, clan_id))
             await db.commit()
             return cursor.lastrowid
 
     async def get_shop(self, shop_id: int) -> Optional[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute("SELECT * FROM shops WHERE shop_id = ?", (shop_id,))
+            cursor = await db.execute("""
+                SELECT s.*, c.name AS clan_name, c.tag AS clan_tag, c.focus AS clan_focus, c.leader_id AS clan_leader_id
+                FROM shops s
+                LEFT JOIN clans c ON s.clan_id = c.clan_id
+                WHERE s.shop_id = ?
+            """, (shop_id,))
             row = await cursor.fetchone()
             return dict(row) if row else None
 
     async def get_shop_by_name(self, guild_id: int, name: str) -> Optional[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute(
-                "SELECT * FROM shops WHERE guild_id = ? AND LOWER(name) = LOWER(?)",
-                (guild_id, name.strip())
-            )
+            cursor = await db.execute("""
+                SELECT s.*, c.name AS clan_name, c.tag AS clan_tag
+                FROM shops s
+                LEFT JOIN clans c ON s.clan_id = c.clan_id
+                WHERE s.guild_id = ? AND LOWER(s.name) = LOWER(?)
+            """, (guild_id, name.strip()))
             row = await cursor.fetchone()
             return dict(row) if row else None
 
     async def get_guild_shops(self, guild_id: int) -> List[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute(
-                "SELECT * FROM shops WHERE guild_id = ? ORDER BY shop_id ASC",
-                (guild_id,)
-            )
+            cursor = await db.execute("""
+                SELECT s.*, c.name AS clan_name, c.tag AS clan_tag
+                FROM shops s
+                LEFT JOIN clans c ON s.clan_id = c.clan_id
+                WHERE s.guild_id = ?
+                ORDER BY s.clan_id DESC, s.shop_id ASC
+            """, (guild_id,))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_clan_shops(self, clan_id: int, guild_id: int) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT s.*, c.name AS clan_name, c.tag AS clan_tag
+                FROM shops s
+                JOIN clans c ON s.clan_id = c.clan_id
+                WHERE s.clan_id = ? AND s.guild_id = ?
+                ORDER BY s.shop_id ASC
+            """, (clan_id, guild_id))
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
 
     async def get_shops_for_sale(self, guild_id: int) -> List[Dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute(
-                "SELECT * FROM shops WHERE guild_id = ? AND is_for_sale = 1 ORDER BY sale_price ASC",
-                (guild_id,)
-            )
+            cursor = await db.execute("""
+                SELECT s.*, c.name AS clan_name, c.tag AS clan_tag
+                FROM shops s
+                LEFT JOIN clans c ON s.clan_id = c.clan_id
+                WHERE s.guild_id = ? AND s.is_for_sale = 1
+                ORDER BY s.sale_price ASC
+            """, (guild_id,))
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
 
-    async def get_user_shops(self, guild_id: int, user_id: int) -> List[Dict[str, Any]]:
+    async def buy_shop_for_clan(
+        self, shop_id: int, clan_id: int, buyer_id: int, price: int, guild_id: int
+    ) -> bool:
+        """Compra um comércio para o Clã usando moedas da Tesouraria do Clã."""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            cursor = await db.execute(
-                "SELECT * FROM shops WHERE guild_id = ? AND owner_id = ? ORDER BY shop_id ASC",
-                (guild_id, user_id)
-            )
-            rows = await cursor.fetchall()
-            return [dict(r) for r in rows]
+            cursor = await db.execute("SELECT treasury, name FROM clans WHERE clan_id = ?", (clan_id,))
+            clan_row = await cursor.fetchone()
+            if not clan_row:
+                return False
+            
+            treasury = clan_row["treasury"] or 0
+            if treasury < price:
+                return False
 
-    async def update_shop_owner(self, shop_id: int, new_owner_id: Optional[int], reset_sale: bool = True):
+            # 1. Debita da tesouraria do Clã
+            await db.execute("UPDATE clans SET treasury = treasury - ? WHERE clan_id = ?", (price, clan_id))
+
+            # 2. Transfere a posse do comércio para o Clã
+            await db.execute("""
+                UPDATE shops
+                SET clan_id = ?, owner_id = ?, is_for_sale = 0
+                WHERE shop_id = ?
+            """, (clan_id, buyer_id, shop_id))
+
+            # 3. Registra transação na contabilidade da loja
+            await db.execute("""
+                INSERT INTO shop_transactions (shop_id, guild_id, type, amount, performed_by, description)
+                VALUES (?, ?, 'purchase', ?, ?, ?)
+            """, (shop_id, guild_id, price, buyer_id, f"Aquisição da propriedade pela Casa {clan_row['name']}"))
+
+            await db.commit()
+            return True
+
+    async def transfer_shop_to_clan(self, shop_id: int, clan_id: Optional[int], owner_id: Optional[int] = None):
         async with aiosqlite.connect(self.db_path) as db:
-            if reset_sale:
-                await db.execute(
-                    "UPDATE shops SET owner_id = ?, is_for_sale = 0 WHERE shop_id = ?",
-                    (new_owner_id, shop_id)
-                )
-            else:
-                await db.execute(
-                    "UPDATE shops SET owner_id = ? WHERE shop_id = ?",
-                    (new_owner_id, shop_id)
-                )
+            await db.execute("""
+                UPDATE shops
+                SET clan_id = ?, owner_id = ?, is_for_sale = 0
+                WHERE shop_id = ?
+            """, (clan_id, owner_id, shop_id))
             await db.commit()
 
-    async def set_shop_sale_status(self, shop_id: int, is_for_sale: int, price: Optional[int] = None):
+    async def transfer_shop_revenue_to_clan(
+        self, shop_id: int, clan_id: int, amount: int, performed_by: int, guild_id: int
+    ) -> bool:
+        """Transfere fundos do caixa do comércio diretamente para a Tesouraria da Casa Nobre / Clã."""
         async with aiosqlite.connect(self.db_path) as db:
-            if price is not None:
-                await db.execute(
-                    "UPDATE shops SET is_for_sale = ?, sale_price = ? WHERE shop_id = ?",
-                    (is_for_sale, price, shop_id)
-                )
-            else:
-                await db.execute(
-                    "UPDATE shops SET is_for_sale = ? WHERE shop_id = ?",
-                    (is_for_sale, shop_id)
-                )
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT balance, name FROM shops WHERE shop_id = ?", (shop_id,))
+            shop = await cursor.fetchone()
+            if not shop or shop["balance"] < amount:
+                return False
+
+            # 1. Debita do comércio
+            await db.execute("UPDATE shops SET balance = balance - ? WHERE shop_id = ?", (amount, shop_id))
+
+            # 2. Credita na tesouraria do Clã
+            await db.execute("UPDATE clans SET treasury = treasury + ? WHERE clan_id = ?", (amount, clan_id))
+
+            # 3. Registra transação da loja
+            await db.execute("""
+                INSERT INTO shop_transactions (shop_id, guild_id, type, amount, performed_by, description)
+                VALUES (?, ?, 'withdrawal', ?, ?, 'Repasse de lucros para a Tesouraria da Casa Nobre')
+            """, (shop_id, guild_id, amount, performed_by))
+
             await db.commit()
+            return True
 
     async def add_shop_transaction(
         self, shop_id: int, guild_id: int, trans_type: str, amount: int, performed_by: int, description: str
@@ -1195,7 +1274,81 @@ class Database:
     async def get_member_professions(self, user_id: int, guild_id: int) -> Optional[Dict[str, Any]]:
         return await self.get_player_profession(user_id, guild_id)
 
+    # ==========================================
+    # MÉTODOS: MURAL DE PEDIDOS & ENCOMENDAS
+    # ==========================================
+    async def create_market_order(
+        self, guild_id: int, requester_id: int, item_title: str,
+        category: str = "Coleta", reward: str = "", deadline: str = "", details: str = "",
+        channel_id: Optional[int] = None, message_id: Optional[int] = None
+    ) -> int:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                INSERT INTO market_orders (
+                    guild_id, requester_id, item_title, category, reward, deadline, details, channel_id, message_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (guild_id, requester_id, item_title, category, reward, deadline, details, channel_id, message_id))
+            await db.commit()
+            return cursor.lastrowid
+
+    async def get_market_order(self, order_id: int) -> Optional[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT * FROM market_orders WHERE order_id = ?", (order_id,))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+    async def get_open_market_orders(self, guild_id: int, limit: int = 15) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT * FROM market_orders
+                WHERE guild_id = ? AND status IN ('open', 'in_progress')
+                ORDER BY CASE status WHEN 'open' THEN 1 ELSE 2 END, created_at DESC
+                LIMIT ?
+            """, (guild_id, limit))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def claim_market_order(self, order_id: int, user_id: int) -> bool:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                UPDATE market_orders
+                SET status = 'in_progress', claimed_by = ?
+                WHERE order_id = ? AND status = 'open'
+            """, (user_id, order_id))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def complete_market_order(self, order_id: int) -> bool:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                UPDATE market_orders
+                SET status = 'completed', completed_at = CURRENT_TIMESTAMP
+                WHERE order_id = ? AND status IN ('open', 'in_progress')
+            """, (order_id,))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def cancel_market_order(self, order_id: int) -> bool:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                UPDATE market_orders
+                SET status = 'cancelled'
+                WHERE order_id = ? AND status IN ('open', 'in_progress')
+            """, (order_id,))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def set_order_message_info(self, order_id: int, channel_id: int, message_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                UPDATE market_orders
+                SET channel_id = ?, message_id = ?
+                WHERE order_id = ?
+            """, (channel_id, message_id, order_id))
+            await db.commit()
+
 
 # Instância global do banco de dados
 db = Database()
-

@@ -288,7 +288,6 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
         )
         embed.add_field(name="👑 Líder / Patriarca", value=leader.mention if leader else f"`ID: {clan['leader_id']}`", inline=True)
         embed.add_field(name=f"{f_emoji} Foco de Atuação", value=f"**{clan['focus']}**", inline=True)
-        embed.add_field(name="💰 Cofre Nobre", value=f"**{clan['treasury']:,}** moedas", inline=True)
         embed.add_field(name="👥 Integrantes", value=f"**{len(members)}** membros ativos", inline=True)
         embed.add_field(name="🏆 Nível de Influência", value=f"Nível **{clan['level']}**", inline=True)
         embed.add_field(name="📅 Fundado em", value=f"`{str(clan['created_at'])[:10]}`", inline=True)
@@ -301,7 +300,18 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
                 m_lines.append(f"*...e mais {len(members) - 10} integrantes*")
             embed.add_field(name="📜 Quadro de Membros", value="\n".join(m_lines), inline=False)
 
-        embed.set_footer(text="Use /cla_convidar para recrutar novos nobres ou mercenários")
+        # Propriedades Comerciais da Casa
+        clan_shops = await db.get_clan_shops(clan["clan_id"], interaction.guild_id)
+        if clan_shops:
+            s_lines = [
+                f"• **#{s['shop_id']} {s['name']}** (`{s['category']}`) — Caixa: `{s['balance']:,} moedas`"
+                for s in clan_shops[:5]
+            ]
+            if len(clan_shops) > 5:
+                s_lines.append(f"*...e mais {len(clan_shops) - 5} estabelecimentos*")
+            embed.add_field(name=f"🏪 Domínios Comerciais ({len(clan_shops)})", value="\n".join(s_lines), inline=False)
+
+        embed.set_footer(text="Use /cla_lojas para ver os comércios da Casa • /cla_convidar para recrutar")
         await interaction.followup.send(embed=embed)
 
     # ----------------------------------------------------
@@ -435,75 +445,6 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
         )
 
     # ----------------------------------------------------
-    # COFRE DA CASA NOBRE (DEPÓSITOS & SAQUES)
-    # ----------------------------------------------------
-    @app_commands.command(
-        name="cla_depositar",
-        description="Deposita moedas de ouro no Cofre da sua Casa Nobre / Clã."
-    )
-    @app_commands.describe(valor="Quantidade de moedas a depositar", motivo="Motivo da doação ou tributo")
-    async def cla_depositar(self, interaction: discord.Interaction, valor: int, motivo: str = "Tributo Nobre"):
-        await interaction.response.defer()
-
-        if valor <= 0:
-            return await interaction.followup.send(embed=error_embed("Valor Inválido", "O valor deve ser maior que zero."), ephemeral=True)
-
-        clan = await db.get_user_clan(interaction.guild_id, interaction.user.id)
-        if not clan:
-            return await interaction.followup.send(
-                embed=warning_embed("Sem Clã", "Você não pertence a nenhuma Casa Nobre para depositar."),
-                ephemeral=True
-            )
-
-        novo_saldo = await db.update_clan_treasury(clan["clan_id"], valor)
-
-        embed = success_embed(
-            "Depósito no Cofre Nobre Realizado! 💰",
-            f"🏛️ **Casa Nobre:** `{clan['name']}`\n"
-            f"💵 **Valor Depositado:** `+{valor:,} moedas`\n"
-            f"🏦 **Novo Saldo do Cofre:** `{novo_saldo:,} moedas`\n"
-            f"📜 **Motivo:** *{motivo}*\n"
-            f"👤 **Doador:** {interaction.user.mention}"
-        )
-        await interaction.followup.send(embed=embed)
-
-    @app_commands.command(
-        name="cla_sacar",
-        description="[Líder] Retira moedas do Cofre da sua Casa Nobre para investimentos ou pagamentos."
-    )
-    @app_commands.describe(valor="Quantidade de moedas a sacar", motivo="Motivo do saque nobiliárquico")
-    async def cla_sacar(self, interaction: discord.Interaction, valor: int, motivo: str = "Despesa da Casa Nobre"):
-        await interaction.response.defer()
-
-        if valor <= 0:
-            return await interaction.followup.send(embed=error_embed("Valor Inválido", "O valor deve ser maior que zero."), ephemeral=True)
-
-        clan = await db.get_user_clan(interaction.guild_id, interaction.user.id)
-        if not clan or clan["leader_id"] != interaction.user.id:
-            return await interaction.followup.send(
-                embed=error_embed("Acesso Negado", "Apenas o **Líder Supremo** pode retirar moedas do cofre da Casa Nobre."),
-                ephemeral=True
-            )
-
-        if clan["treasury"] < valor:
-            return await interaction.followup.send(
-                embed=error_embed("Saldo Insuficiente", f"O cofre do clã possui apenas `{clan['treasury']:,}` moedas."),
-                ephemeral=True
-            )
-
-        novo_saldo = await db.update_clan_treasury(clan["clan_id"], -valor)
-
-        embed = success_embed(
-            "Saque Realizado do Cofre Nobre! 💸",
-            f"🏛️ **Casa Nobre:** `{clan['name']}`\n"
-            f"💵 **Valor Retirado:** `-{valor:,} moedas`\n"
-            f"🏦 **Saldo Restante:** `{novo_saldo:,} moedas`\n"
-            f"📜 **Motivo:** *{motivo}*\n"
-            f"👑 **Autorizado por:** {interaction.user.mention}"
-        )
-        await interaction.followup.send(embed=embed)
-
-    # ----------------------------------------------------
     # LISTA DE CLÃS DO REINO
     # ----------------------------------------------------
     @app_commands.command(
@@ -522,7 +463,7 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
 
         embed = clan_embed(
             "🏰 Livro de Linhagens — Casas Nobres & Clãs de Riften",
-            f"Ordem de precedência e poder das casas registradas no feudo:\n───────────────────────────"
+            f"Casas registradas e sua ordem de integrantes no feudo:\n───────────────────────────"
         )
 
         for c in clans:
@@ -534,7 +475,6 @@ class ClanRPG(commands.Cog, name="Gestão de Clã & Nobres"):
                     f"{f_emoji} **Foco:** `{c['focus']}`\n"
                     f"👤 **Líder:** <@{c['leader_id']}>\n"
                     f"👥 **Integrantes:** `{c.get('member_count', 1)}` membros\n"
-                    f"💰 **Tesouro:** `{c['treasury']:,} moedas`\n"
                     f"📜 *\"{c['motto'] or 'Sem lema'}\"*"
                 ),
                 inline=True

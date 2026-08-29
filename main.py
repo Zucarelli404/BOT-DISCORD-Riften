@@ -62,7 +62,7 @@ class RiftenBot(commands.Bot):
         from cogs.welcome import WelcomeClassView, GuardApprovalView
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
-        from cogs.shops import RealEstateCatalogView, ShopManagementView
+        from cogs.shops import MarketBoardView, OrderActionView
         from cogs.guard_payroll import GuardHierarchyPanelView
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
@@ -71,8 +71,8 @@ class RiftenBot(commands.Bot):
         self.add_view(GuardApprovalView())
         self.add_view(ProfessionsPanelView())
         self.add_view(FinancialPanelView())
-        self.add_view(RealEstateCatalogView())
-        self.add_view(ShopManagementView())
+        self.add_view(MarketBoardView())
+        self.add_view(OrderActionView(order_id=0, requester_id=0))
         self.add_view(GuardHierarchyPanelView())
         logger.info("Views persistentes registradas com sucesso.")
 

@@ -385,7 +385,11 @@ class ProfessionsPanelView(discord.ui.View):
         row=2
     )
     async def identity_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(IdentityRegistrationModal())
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_modal(IdentityRegistrationModal())
+            except discord.HTTPException:
+                pass
 
     @discord.ui.button(
         label="Alistar na Guarda",
@@ -395,7 +399,11 @@ class ProfessionsPanelView(discord.ui.View):
         row=2
     )
     async def enlist_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(GuardEnlistmentModal())
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_modal(GuardEnlistmentModal())
+            except discord.HTTPException:
+                pass
 
 
 class ProfessionsCog(commands.Cog, name="Identidade & Ofícios"):
@@ -484,14 +492,13 @@ class ProfessionsCog(commands.Cog, name="Identidade & Ofícios"):
             ephemeral=True
         )
 
-    # Alias /painel_profissoes mantido para compatibilidade
     @app_commands.command(
         name="painel_profissoes",
         description="Publica o painel de Identidade e Profissões."
     )
     @app_commands.checks.has_permissions(administrator=True)
     async def painel_profissoes(self, interaction: discord.Interaction):
-        await self.painel_registro.callback(self, interaction)
+        await self.painel_registro(interaction=interaction)
 
 
 async def setup(bot: commands.Bot):
