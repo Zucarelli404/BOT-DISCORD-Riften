@@ -37,7 +37,16 @@ CRAFTING_PROFESSIONS = [
     {"name": "Alquimista", "emoji": "🧪", "desc": "Destilação de poções de cura, vigor e venenos", "cat": "Artesanato"},
 ]
 
-ALL_PROFESSIONS = GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS
+MILITARY_PROFESSIONS = [
+    {"name": "Guarda", "emoji": "🛡️", "desc": "Defesa das muralhas, patrulhas urbanas e segurança de Riften", "cat": "Segurança & Militar"},
+    {"name": "Recruta", "emoji": "🗡️", "desc": "Soldado em treinamento e patrulha da caserna", "cat": "Segurança & Militar"},
+    {"name": "Capitão", "emoji": "⚔️", "desc": "Oficial da guarnição e comando de tropas", "cat": "Segurança & Militar"},
+    {"name": "Mestre de Armas", "emoji": "🪖", "desc": "Treinamento tático e disciplina militar", "cat": "Segurança & Militar"},
+    {"name": "Alto-Capitão", "emoji": "⚜️", "desc": "Oficial superior da guarda de Riften", "cat": "Segurança & Militar"},
+    {"name": "Lorde Comandante", "emoji": "👑", "desc": "Autoridade suprema das forças armadas", "cat": "Segurança & Militar"},
+]
+
+ALL_PROFESSIONS = GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS + MILITARY_PROFESSIONS
 ALL_PROF_NAMES = [p["name"] for p in ALL_PROFESSIONS]
 
 # Níveis de Maestria Profissional (1 a 5)
@@ -65,7 +74,46 @@ def get_profession_info(prof_name: str) -> Dict:
     for p in ALL_PROFESSIONS:
         if p["name"].lower() == (prof_name or "").lower():
             return p
-    return {"name": prof_name or "Nenhuma", "emoji": "⚒️", "desc": "Ofício livre", "cat": "Geral"}
+    for p in ALL_PROFESSIONS:
+        if p["name"].lower() in (prof_name or "").lower() or (prof_name or "").lower() in p["name"].lower():
+            return p
+    return {"name": prof_name or "Nenhuma", "emoji": "⚒️", "desc": "Ofício de Riften", "cat": "Geral"}
+
+
+async def detect_player_profession_from_discord(guild: discord.Guild, member: discord.Member) -> Dict[str, str]:
+    """Detecta automaticamente se o membro possui tags/cargos de Profissão ou Nível no Discord."""
+    member_role_names_lower = [r.name.lower() for r in member.roles]
+
+    detected_prof = None
+    detected_cat = None
+    detected_level = None
+
+    # 1. Procura nas profissões de Coleta e Artesanato
+    for p in GATHERING_PROFESSIONS + CRAFTING_PROFESSIONS:
+        if p["name"].lower() in member_role_names_lower:
+            detected_prof = p["name"]
+            detected_cat = p["cat"]
+            break
+
+    # 2. Procura em cargos militares/Guarda
+    if not detected_prof:
+        for p in MILITARY_PROFESSIONS:
+            if p["name"].lower() in member_role_names_lower or (p["name"].lower() == "guarda" and any("guarda" in r for r in member_role_names_lower)):
+                detected_prof = p["name"]
+                detected_cat = p["cat"]
+                break
+
+    # 3. Procura por cargo de nível (Novato, Aprendiz, Adepto, Especialista, Mestre)
+    for lvl in reversed(PROFESSION_LEVELS):
+        if lvl["name"].lower() in member_role_names_lower:
+            detected_level = lvl["name"]
+            break
+
+    return {
+        "profession": detected_prof,
+        "category": detected_cat,
+        "level": detected_level
+    }
 
 
 async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.Member, new_prof: str, level_name: str):
@@ -105,12 +153,29 @@ async def sync_profession_and_level_roles(guild: discord.Guild, member: discord.
 async def build_character_sheet_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
     """Gera o Embed rico da Ficha Oficial do Cidadão: Nome / Profissão / Maestria / Lore."""
     prof_data = await db.get_player_profession(member.id, guild.id) or {}
+    discord_detected = await detect_player_profession_from_discord(guild, member)
     
     char_name = prof_data.get("char_name") or member.display_name
-    profession = prof_data.get("profession") or "Nenhuma declarada"
-    category = prof_data.get("category") or ("Coleta" if any(p["name"] == profession for p in GATHERING_PROFESSIONS) else "Artesanato")
-    level = prof_data.get("level") or "Novato"
+    profession = prof_data.get("profession") or discord_detected.get("profession") or "Nenhuma declarada"
+    category = prof_data.get("category") or discord_detected.get("category") or ("Coleta" if any(p["name"] == profession for p in GATHERING_PROFESSIONS) else "Artesanato")
+    level = prof_data.get("level") or discord_detected.get("level") or "Novato"
     lore = prof_data.get("lore") or ""
+
+    # Se a profissão ou nível foi detectada pelos cargos do Discord mas não estava no SQLite, auto-sincroniza
+    if discord_detected.get("profession") or discord_detected.get("level"):
+        try:
+            if discord_detected.get("profession"):
+                await db.set_player_profession(
+                    user_id=member.id,
+                    guild_id=guild.id,
+                    profession=profession,
+                    category=category,
+                    char_name=member.display_name
+                )
+            if discord_detected.get("level"):
+                await db.set_player_level(member.id, guild.id, level)
+        except Exception:
+            pass
 
     p_info = get_profession_info(profession)
     l_info = get_level_info(level)
