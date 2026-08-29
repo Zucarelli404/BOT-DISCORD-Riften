@@ -2,7 +2,7 @@
 Cog de Gestão Militar Oficial da Guarda de Riften.
 Hierarquia Oficial conforme o Decreto do Lorde Comandante Varek Blackthrone:
 I. ALTO COMANDO: Lorde Comandante
-II. COMANDANTES DE DIVISÃO: Comandante das Fronteiras & Caça, Comandante da Guarda Real
+II. COMANDANTES DE DIVISÃO: Comandante, Comandante da Guarda Real
 III. CORPO DE OFICIAIS: Alto-Capitão, Capitão, Mestre de Armas
 IV. TROPA & RECRUTAMENTO: Guarda, Recruta
 
@@ -20,7 +20,7 @@ from utils.embeds import success_embed, error_embed, base_embed, clan_embed, war
 from config import (
     COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN,
     ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
-    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
+    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
 
 
@@ -115,6 +115,7 @@ GUARD_RANK_NAMES = [r["name"] for r in GUARD_RANKS]
 ROLE_ID_TO_RANK = {
     ROLE_ID_LORDE_COMANDANTE: "Lorde Comandante",
     ROLE_ID_GUARDA_REAL: "Comandante da Guarda Real",
+    ROLE_ID_COMANDANTE: "Comandante das Fronteiras & Caça",
     ROLE_ID_CAPITAO_REAL: "Capitão",
     ROLE_ID_CAPITAO: "Capitão",
     ROLE_ID_MESTRE_DE_ARMAS: "Mestre de Armas",
@@ -226,8 +227,8 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         "alto capitão": "Alto-Capitão",
         "alto-capitao": "Alto-Capitão",
         "alto capitao": "Alto-Capitão",
-        "comandante das fronteiras & caça": "Comandante das Fronteiras & Caça",
-        "comandante das fronteiras e caça": "Comandante das Fronteiras & Caça",
+        "comandante": "Comandante",
+        "comandante das fronteiras e caça": "Comandante",
         "comandante da guarda real": "Comandante da Guarda Real",
         "guarda real": "Comandante da Guarda Real",
         "comandante dos cavaleiros negros": "Comandante da Guarda Real",
@@ -331,7 +332,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
 
     # II. COMANDANTES DE DIVISÃO
     div_sections = []
-    for div_name, div_emoji in [("Comandante da Guarda Real", "🛡️"), ("Comandante das Fronteiras & Caça", "🐺")]:
+    for div_name, div_emoji in [("Comandante da Guarda Real", "🛡️"), ("Comandante", "🐺")]:
         mems = rank_groups.get(div_name, [])
         count_str = f" ({len(mems)})" if mems else ""
         lines = [f"{div_emoji} **{div_name}**{count_str}"]
@@ -492,7 +493,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             "Comandante da Guarda Real",
             "Guarda Real",
             "Comandante dos Cavaleiros Negros",
-            "Comandante das Fronteiras & Caça",
+            "Comandante",
             "Alto-Capitão",
             "Capitão",
             "Mestre de Armas",
@@ -501,6 +502,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         officer_role_ids = {
             ROLE_ID_LORDE_COMANDANTE,
             ROLE_ID_GUARDA_REAL,
+            ROLE_ID_COMANDANTE,
             ROLE_ID_CAPITAO_REAL,
             ROLE_ID_CAPITAO,
             ROLE_ID_MESTRE_DE_ARMAS
@@ -540,7 +542,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             "comandante da guarda real",
             "guarda real",
             "comandante dos cavaleiros negros",
-            "comandante das fronteiras & caça",
+            "comandante",
             "alto-capitão",
             "alto capitão",
             "capitão",
@@ -551,6 +553,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         officer_role_ids = {
             ROLE_ID_LORDE_COMANDANTE,
             ROLE_ID_GUARDA_REAL,
+            ROLE_ID_COMANDANTE,
             ROLE_ID_CAPITAO_REAL,
             ROLE_ID_CAPITAO,
             ROLE_ID_MESTRE_DE_ARMAS
@@ -753,7 +756,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         desc.append(
             "\n📜 **Estrutura Hierárquica Oficial:**\n"
             "👑 **I. ALTO COMANDO:** `Lorde Comandante`\n"
-            "🛡️ **II. COMANDANTES DE DIVISÃO:** `Comandante da Guarda Real` | `Comandante das Fronteiras & Caça`\n"
+            "🛡️ **II. COMANDANTES DE DIVISÃO:** `Comandante da Guarda Real` | `Comandante`\n"
             "⚜️ **III. CORPO DE OFICIAIS:** `Alto-Capitão` | `Capitão` | `Mestre de Armas`\n"
             "🛡️ **IV. TROPA & RECRUTAMENTO:** `Guarda` | `Recruta`"
         )
@@ -895,7 +898,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             app_commands.Choice(name="🪖 Mestre de Armas (Corpo de Oficiais)", value="Mestre de Armas"),
             app_commands.Choice(name="⚔️ Capitão (Corpo de Oficiais)", value="Capitão"),
             app_commands.Choice(name="⚜️ Alto-Capitão (Corpo de Oficiais)", value="Alto-Capitão"),
-            app_commands.Choice(name="🐺 Comandante das Fronteiras & Caça", value="Comandante das Fronteiras & Caça"),
+            app_commands.Choice(name="🐺 Comandante", value="Comandante"),
             app_commands.Choice(name="🛡️ Comandante da Guarda Real", value="Comandante da Guarda Real"),
             app_commands.Choice(name="👑 Lorde Comandante (Alto Comando)", value="Lorde Comandante"),
         ]

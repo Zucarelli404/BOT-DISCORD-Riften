@@ -11,7 +11,7 @@ from utils.embeds import success_embed, error_embed, base_embed, clan_embed, war
 from config import (
     COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN,
     ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
-    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
+    ROLE_ID_LORDE_COMANDANTE, ROLE_ID_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
 
 
@@ -30,6 +30,7 @@ class GuardApprovalView(discord.ui.View):
         captain_role_ids = {
             ROLE_ID_LORDE_COMANDANTE,
             ROLE_ID_GUARDA_REAL,
+            ROLE_ID_COMANDANTE,
             ROLE_ID_CAPITAO_REAL,
             ROLE_ID_CAPITAO,
             ROLE_ID_MESTRE_DE_ARMAS
