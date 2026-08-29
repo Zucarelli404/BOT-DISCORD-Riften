@@ -262,8 +262,6 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                     )
                 except Exception:
                     pass
-            else:
-                all_guards[member.id]["rank_name"] = matched_rank
 
     # Agrupa por patente oficial
     rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
@@ -431,6 +429,25 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     def cog_unload(self):
         self.check_recruits_promotion_loop.cancel()
         self.update_fixed_hierarchy_panels_loop.cancel()
+
+    async def _refresh_guild_panel(self, guild: discord.Guild):
+        """Atualiza a mensagem fixa do painel de hierarquia deste servidor imediatamente."""
+        try:
+            settings = await db.get_guild_settings(guild.id)
+            if not settings:
+                return
+            chan_id = settings.get("guard_hierarchy_channel_id")
+            msg_id = settings.get("guard_hierarchy_message_id")
+            if chan_id and msg_id:
+                channel = guild.get_channel(chan_id)
+                if channel:
+                    msg = await channel.fetch_message(msg_id)
+                    if msg:
+                        embed = await generate_hierarchy_embed(guild)
+                        view = GuardHierarchyPanelView()
+                        await msg.edit(embed=embed, view=view)
+        except Exception:
+            pass
 
     async def _get_captains_and_commanders(self, guild: discord.Guild) -> List[discord.Member]:
         officer_roles = [
@@ -747,6 +764,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             f"📜 **Missão:** *{next_rank['desc']}*"
         )
         await interaction.followup.send(embed=embed)
+        await self._refresh_guild_panel(interaction.guild)
 
     @app_commands.command(
         name="guarda_rebaixar",
@@ -792,6 +810,7 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             f"👑 **Oficial:** {interaction.user.mention}"
         )
         await interaction.followup.send(embed=embed)
+        await self._refresh_guild_panel(interaction.guild)
 
     @app_commands.command(
         name="guarda_definir_patente",
@@ -847,9 +866,11 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             f"⚜️ **Patente:** {rank_info['emoji']} **{patente.value}**\n"
             f"🏛️ **Divisão:** `{rank_info['division']}`\n"
             f"💰 **Soldo Previsto:** `{rank_info['soldo']:,} moedas`\n"
-            f"👑 **Atribuído por:** {interaction.user.mention}"
+            f"👑 **Atribuído por:** {interaction.user.mention}\n\n"
+            f"💾 *Registrado diretamente no banco SQLite e sincronizado na hierarquia oficial.*"
         )
         await interaction.followup.send(embed=embed)
+        await self._refresh_guild_panel(interaction.guild)
 
     # ----------------------------------------------------
     # TABELA DE SOLDOS & LEMBRETES NO PV
