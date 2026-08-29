@@ -79,13 +79,13 @@ GUARD_RANKS = [
 
     # II. COMANDANTES DE DIVISÃO
     {
-        "name": "Comandante das Fronteiras & Caça",
+        "name": "Comandante",
         "division": "II. Comandantes de Divisão",
         "emoji": "🐺",
         "tier": 6,
         "soldo": 4500,
         "color": discord.Color.from_rgb(39, 174, 96),  # Verde Floresta
-        "desc": "Lidera as operações externas na floresta, caça a feras e proteção das rotas comerciais."
+        "desc": "Lidera as operações de comando, divisão territorial e proteção das rotas comerciais."
     },
     {
         "name": "Comandante da Guarda Real",
@@ -115,7 +115,7 @@ GUARD_RANK_NAMES = [r["name"] for r in GUARD_RANKS]
 ROLE_ID_TO_RANK = {
     ROLE_ID_LORDE_COMANDANTE: "Lorde Comandante",
     ROLE_ID_GUARDA_REAL: "Comandante da Guarda Real",
-    ROLE_ID_COMANDANTE: "Comandante das Fronteiras & Caça",
+    ROLE_ID_COMANDANTE: "Comandante",
     ROLE_ID_CAPITAO_REAL: "Capitão",
     ROLE_ID_CAPITAO: "Capitão",
     ROLE_ID_MESTRE_DE_ARMAS: "Mestre de Armas",
@@ -228,7 +228,10 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
         "alto-capitao": "Alto-Capitão",
         "alto capitao": "Alto-Capitão",
         "comandante": "Comandante",
+        "comandante das fronteiras & caça": "Comandante",
         "comandante das fronteiras e caça": "Comandante",
+        "comandante de divisão": "Comandante",
+        "comandante de divisao": "Comandante",
         "comandante da guarda real": "Comandante da Guarda Real",
         "guarda real": "Comandante da Guarda Real",
         "comandante dos cavaleiros negros": "Comandante da Guarda Real",
@@ -251,8 +254,22 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                 "joined_at": m.get("joined_at")
             }
 
-    # 2. Varre membros do servidor para capturar quem tem cargos/tags no Discord
-    for member in guild.members:
+    # 2. Coleta membros do servidor (incluindo busca direta nos cargos conhecidos)
+    target_members = set(guild.members)
+    for r_id in ROLE_ID_TO_RANK.keys():
+        r_obj = guild.get_role(r_id)
+        if r_obj:
+            for m in r_obj.members:
+                target_members.add(m)
+
+    for rank_item in GUARD_RANKS:
+        r_obj = discord.utils.get(guild.roles, name=rank_item["name"])
+        if r_obj:
+            for m in r_obj.members:
+                target_members.add(m)
+
+    # 3. Varre os membros e classifica pela patente mais alta (maior Tier)
+    for member in target_members:
         if member.bot:
             continue
 
@@ -277,7 +294,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                 matched_ranks.append(get_guard_rank_info(role_aliases[r_name]))
 
         if matched_ranks:
-            # Seleciona a patente de MAIOR TIER (ex: se o player possui Guarda + Mestre de Armas/Capitão, vai para a patente superior)
+            # Seleciona a patente de MAIOR TIER (ex: se o player possui Guarda + Comandante, vai para Comandante)
             best_rank = max(matched_ranks, key=lambda x: x["tier"])
             matched_rank = best_rank["name"]
 
