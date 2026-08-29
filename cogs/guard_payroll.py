@@ -5,6 +5,8 @@ I. ALTO COMANDO: Lorde Comandante
 II. COMANDANTES DE DIVISÃO: Comandante das Fronteiras & Caça, Comandante dos Cavaleiros Negros
 III. CORPO DE OFICIAIS: Alto-Capitão, Capitão, Mestre de Armas
 IV. TROPA & RECRUTAMENTO: Guarda, Recruta
+
+Inclui painel fixo de canal com atualização automática periódica a cada 2 minutos.
 """
 
 import discord
@@ -12,6 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from typing import Optional, List, Dict
 from datetime import datetime, timezone
+import zoneinfo
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN
@@ -110,7 +113,6 @@ def get_guard_rank_info(rank_name: str) -> Dict:
     for r in GUARD_RANKS:
         if r["name"].lower() == (rank_name or "").lower():
             return r
-    # Tenta correspondência parcial (ex: se o banco tiver "Guarda de Riften" mapeia para "Guarda")
     for r in GUARD_RANKS:
         if r["name"].lower() in (rank_name or "").lower() or (rank_name or "").lower() in r["name"].lower():
             return r
@@ -161,7 +163,6 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
     """Sincroniza os cargos oficiais da Guarda no Discord."""
     rank_names_set = set(GUARD_RANK_NAMES)
 
-    # 1. Remove outros cargos de patente que o membro possua
     to_remove = [r for r in member.roles if r.name in rank_names_set and r.name != new_rank_name]
     if to_remove:
         try:
@@ -169,7 +170,6 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
         except discord.Forbidden:
             pass
 
-    # 2. Adiciona o cargo da nova patente
     target_role = discord.utils.get(guild.roles, name=new_rank_name)
     if target_role and target_role not in member.roles:
         try:
@@ -177,7 +177,6 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
         except discord.Forbidden:
             pass
 
-    # 3. Garante que o cargo geral de Guarda também esteja presente
     settings = await db.get_guild_settings(guild.id) or {}
     role_guarda_id = settings.get("role_guarda_id")
     if role_guarda_id:
@@ -189,18 +188,152 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
                 pass
 
 
+async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
+    """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften."""
+    all_members = await db.get_all_clan_members(guild.id)
+
+    rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
+    outros_soldados: List[Dict] = []
+
+    for m in all_members:
+        rank_name = m.get("rank_name", "")
+        matched = False
+        for r in GUARD_RANKS:
+            if r["name"].lower() == rank_name.lower():
+                rank_groups[r["name"]].append(m)
+                matched = True
+                break
+        if not matched and ("guarda" in rank_name.lower() or "recruta" in rank_name.lower() or "capit" in rank_name.lower()):
+            outros_soldados.append(m)
+
+    total_guardas = sum(len(v) for v in rank_groups.values()) + len(outros_soldados)
+
+    embed = clan_embed(
+        "🏰 COMUNICADO OFICIAL DA GUARDA DE RIFTEN",
+        "**\"MURALHAS NÃO RECUAM.\"**\n"
+        "*Por ordem do Alto Comando, é divulgada a hierarquia e o efetivo militar oficial da guarnição de Riften:*\n\n"
+        f"👥 **Efetivo Total da Guarda:** `{total_guardas}` combatentes juramentados\n"
+        f"───────────────────────────"
+    )
+
+    # I. ALTO COMANDO
+    alto_comando_text = []
+    lorde = rank_groups.get("Lorde Comandante", [])
+    if lorde:
+        for s in lorde:
+            alto_comando_text.append(f"• 👑 <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{format_service_time(s.get('joined_at'))}*")
+    else:
+        alto_comando_text.append("*Vago — Respondendo diretamente ao Trono de Riften.*")
+    embed.add_field(name="👑 I. ALTO COMANDO", value="\n".join(alto_comando_text) + "\n*Autoridade suprema do feudo.*", inline=False)
+
+    # II. COMANDANTES DE DIVISÃO
+    div_text = []
+    for div_rank in ["Comandante dos Cavaleiros Negros", "Comandante das Fronteiras & Caça"]:
+        info = get_guard_rank_info(div_rank)
+        mems = rank_groups.get(div_rank, [])
+        if mems:
+            m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems]
+            div_text.append(f"**{info['emoji']} {div_rank}:** {', '.join(m_lines)}")
+        else:
+            div_text.append(f"**{info['emoji']} {div_rank}:** *Posto disponível*")
+    embed.add_field(name="🐉 II. COMANDANTES DE DIVISÃO", value="\n".join(div_text), inline=False)
+
+    # III. CORPO DE OFICIAIS
+    oficiais_text = []
+    for of_rank in ["Alto-Capitão", "Capitão", "Mestre de Armas"]:
+        info = get_guard_rank_info(of_rank)
+        mems = rank_groups.get(of_rank, [])
+        count = len(mems)
+        if mems:
+            m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems[:4]]
+            if count > 4:
+                m_lines.append(f"*+{count - 4} oficiais*")
+            oficiais_text.append(f"• **{info['emoji']} {of_rank} ({count}):** {', '.join(m_lines)}")
+        else:
+            oficiais_text.append(f"• **{info['emoji']} {of_rank} (0):** *Nenhum oficial*")
+    embed.add_field(name="⚜️ III. CORPO DE OFICIAIS", value="\n".join(oficiais_text), inline=False)
+
+    # IV. TROPA & RECRUTAMENTO
+    tropa_text = []
+    for tr_rank in ["Guarda", "Recruta"]:
+        info = get_guard_rank_info(tr_rank)
+        mems = rank_groups.get(tr_rank, [])
+        count = len(mems)
+        if mems:
+            s_lines = []
+            for s in mems[:8]:
+                tempo_str = format_service_time(s.get("joined_at"))
+                destaque = ""
+                if tr_rank == "Recruta":
+                    try:
+                        dt = datetime.fromisoformat(str(s.get("joined_at")).replace("Z", "+00:00"))
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        if (datetime.now(timezone.utc) - dt).days >= 7:
+                            destaque = " ⭐ **[Apto a Promoção!]**"
+                    except Exception:
+                        pass
+                s_lines.append(f"• <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{tempo_str}*{destaque}")
+            if count > 8:
+                s_lines.append(f"*...e mais {count - 8} soldados na linha de frente.*")
+            tropa_text.append(f"**{info['emoji']} {tr_rank} ({count}):**\n" + "\n".join(s_lines))
+        else:
+            tropa_text.append(f"**{info['emoji']} {tr_rank} (0):** *Sem soldados cadastrados*")
+
+    embed.add_field(name="🛡️ IV. TROPA & RECRUTAMENTO", value="\n\n".join(tropa_text), inline=False)
+
+    now_utc = datetime.now(timezone.utc)
+    embed.set_footer(text=f"🔄 Atualizado a cada 2 min • Última atualização: {now_utc.strftime('%H:%M:%S UTC')} • Riften forja lendas")
+    return embed
+
+
+# ==============================================================================
+# VIEW PERSISTENTE DO PAINEL FIXO DE HIERARQUIA
+# ==============================================================================
+class GuardHierarchyPanelView(discord.ui.View):
+    """View persistente afixada na mensagem do painel de hierarquia."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Atualizar Agora", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="guard_panel:refresh")
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        embed = await generate_hierarchy_embed(interaction.guild)
+        try:
+            await interaction.message.edit(embed=embed, view=self)
+            await interaction.followup.send("✅ Painel militar atualizado com sucesso!", ephemeral=True)
+        except Exception as e:
+            await interaction.followup.send(f"❌ Erro ao atualizar mensagem: {e}", ephemeral=True)
+
+    @discord.ui.button(label="Tabela de Soldos", style=discord.ButtonStyle.primary, emoji="💰", custom_id="guard_panel:soldos")
+    async def soldos_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        embed = clan_embed(
+            "💰 Tabela Oficial de Soldos — Guarda de Riften",
+            "Remuneração oficial estipulada pela Caserna por patente militar:\n───────────────────────────"
+        )
+        for r in reversed(GUARD_RANKS):
+            embed.add_field(
+                name=f"{r['emoji']} {r['name']} ({r['division']})",
+                value=f"💵 **Soldo:** `{r['soldo']:,} moedas`\n📝 *{r['desc']}*",
+                inline=False
+            )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
 class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     """Módulo oficial de hierarquia, tempo de serviço, promoções e soldos da Guarda de Riften."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.check_recruits_promotion_loop.start()
+        self.update_fixed_hierarchy_panels_loop.start()
 
     def cog_unload(self):
         self.check_recruits_promotion_loop.cancel()
+        self.update_fixed_hierarchy_panels_loop.cancel()
 
     async def _get_captains_and_commanders(self, guild: discord.Guild) -> List[discord.Member]:
-        """Retorna todos os Capitães, Comandantes e Oficiais Superiores do servidor."""
         officer_roles = [
             "Lorde Comandante",
             "Comandante dos Cavaleiros Negros",
@@ -210,7 +343,6 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         ]
         officers = set()
 
-        # Busca por cargos oficiais
         for r_name in officer_roles:
             r_obj = discord.utils.get(guild.roles, name=r_name)
             if r_obj:
@@ -218,7 +350,6 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
                     if not m.bot:
                         officers.add(m)
 
-        # Checa configuração de cargo de capitão
         settings = await db.get_guild_settings(guild.id) or {}
         role_capitao_id = settings.get("role_capitao_id")
         if role_capitao_id:
@@ -228,14 +359,12 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
                     if not m.bot:
                         officers.add(m)
 
-        # Se não houver oficiais com cargos específicos, inclui administradores
         if not officers:
             officers = {m for m in guild.members if m.guild_permissions.administrator and not m.bot}
 
         return list(officers)
 
     async def _check_commander_permission(self, interaction: discord.Interaction) -> bool:
-        """Verifica se o usuário pertence ao Corpo de Oficiais, Comando ou é Administrador."""
         if interaction.user.guild_permissions.administrator:
             return True
 
@@ -259,6 +388,44 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
                 return True
 
         return interaction.user.guild_permissions.manage_roles
+
+    # ----------------------------------------------------
+    # TAREFA EM BACKGROUND: ATUALIZAÇÃO DO PAINEL A CADA 2 MINUTOS
+    # ----------------------------------------------------
+    @tasks.loop(minutes=2)
+    async def update_fixed_hierarchy_panels_loop(self):
+        """Atualiza automaticamente os painéis fixos de hierarquia a cada 2 minutos."""
+        try:
+            panels = await db.get_guard_hierarchy_panels()
+            if not panels:
+                return
+
+            for p in panels:
+                guild = self.bot.get_guild(p["guild_id"])
+                if not guild:
+                    continue
+
+                channel = guild.get_channel(p["guard_hierarchy_channel_id"])
+                if not channel:
+                    continue
+
+                try:
+                    message = await channel.fetch_message(p["guard_hierarchy_message_id"])
+                    if message:
+                        new_embed = await generate_hierarchy_embed(guild)
+                        view = GuardHierarchyPanelView()
+                        await message.edit(embed=new_embed, view=view)
+                except discord.NotFound:
+                    pass
+                except Exception as e:
+                    print(f"[Aviso] Falha ao atualizar painel fixo de hierarquia no canal {channel.id}: {e}")
+
+        except Exception as e:
+            print(f"[Aviso] Erro no loop de atualização do painel de hierarquia: {e}")
+
+    @update_fixed_hierarchy_panels_loop.before_loop
+    async def before_hierarchy_loop(self):
+        await self.bot.wait_until_ready()
 
     # ----------------------------------------------------
     # TAREFA EM BACKGROUND: ALERTA NO PV DOS OFICIAIS
@@ -320,6 +487,46 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         await self.bot.wait_until_ready()
 
     # ----------------------------------------------------
+    # COMANDO: PUBLICAR PAINEL FIXO DA HIERARQUIA NO CANAL
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="painel_hierarquia_fixo",
+        description="[Admin/Capitão] Publica o Painel Fixo de Hierarquia que se auto-atualiza a cada 2 minutos!"
+    )
+    @app_commands.describe(canal="Canal onde o painel fixo de hierarquia militar será postado")
+    async def painel_hierarquia_fixo(self, interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None):
+        await interaction.response.defer(ephemeral=True)
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed("Acesso Negado", "Apenas Administradores ou Oficiais Superiores podem fixar o painel."),
+                ephemeral=True
+            )
+
+        target_channel = canal or interaction.channel
+        embed = await generate_hierarchy_embed(interaction.guild)
+        view = GuardHierarchyPanelView()
+
+        try:
+            msg = await target_channel.send(embed=embed, view=view)
+            await db.set_guard_hierarchy_panel(interaction.guild_id, target_channel.id, msg.id)
+
+            await interaction.followup.send(
+                embed=success_embed(
+                    "Painel Fixo de Hierarquia Publicado! 🏰",
+                    f"✅ O painel oficial da Guarda de Riften foi postado em {target_channel.mention}!\n\n"
+                    f"⏱️ **Ciclo de Atualização:** Automático a cada **2 minutos**.\n"
+                    f"🔄 Os membros também podem clicar em **Atualizar Agora** a qualquer momento."
+                ),
+                ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                embed=error_embed("Permissão Insuficiente", f"O bot não possui permissão para enviar mensagens em {target_channel.mention}."),
+                ephemeral=True
+            )
+
+    # ----------------------------------------------------
     # CRIAÇÃO AUTOMÁTICA DOS CARGOS OFICIAIS
     # ----------------------------------------------------
     @app_commands.command(
@@ -334,7 +541,6 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         created = []
         already_exists = []
 
-        # Cria na ordem de precedência (do menor para o maior)
         for rank in GUARD_RANKS:
             existing = discord.utils.get(guild.roles, name=rank["name"])
             if existing:
@@ -380,103 +586,9 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
     )
     async def guarda_hierarquia(self, interaction: discord.Interaction):
         await interaction.response.defer()
-        guild = interaction.guild
-
-        all_members = await db.get_all_clan_members(guild.id)
-
-        # Mapeia patentes
-        rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
-        outros_soldados: List[Dict] = []
-
-        for m in all_members:
-            rank_name = m.get("rank_name", "")
-            matched = False
-            for r in GUARD_RANKS:
-                if r["name"].lower() == rank_name.lower():
-                    rank_groups[r["name"]].append(m)
-                    matched = True
-                    break
-            if not matched and ("guarda" in rank_name.lower() or "recruta" in rank_name.lower() or "capit" in rank_name.lower()):
-                outros_soldados.append(m)
-
-        total_guardas = sum(len(v) for v in rank_groups.values()) + len(outros_soldados)
-
-        embed = clan_embed(
-            "🏰 COMUNICADO OFICIAL DA GUARDA DE RIFTEN",
-            "**\"MURALHAS NÃO RECUAM.\"**\n"
-            "*Por ordem do Alto Comando, é divulgada a hierarquia e o efetivo militar oficial da guarnição de Riften:*\n\n"
-            f"👥 **Efetivo Total da Guarda:** `{total_guardas}` combatentes juramentados\n"
-            f"───────────────────────────"
-        )
-
-        # I. ALTO COMANDO
-        alto_comando_text = []
-        lorde = rank_groups.get("Lorde Comandante", [])
-        if lorde:
-            for s in lorde:
-                alto_comando_text.append(f"• 👑 <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{format_service_time(s.get('joined_at'))}*")
-        else:
-            alto_comando_text.append("*Vago — Respondendo diretamente ao Trono de Riften.*")
-        embed.add_field(name="👑 I. ALTO COMANDO", value="\n".join(alto_comando_text) + "\n*Autoridade suprema do feudo.*", inline=False)
-
-        # II. COMANDANTES DE DIVISÃO
-        div_text = []
-        for div_rank in ["Comandante dos Cavaleiros Negros", "Comandante das Fronteiras & Caça"]:
-            info = get_guard_rank_info(div_rank)
-            mems = rank_groups.get(div_rank, [])
-            if mems:
-                m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems]
-                div_text.append(f"**{info['emoji']} {div_rank}:** {', '.join(m_lines)}")
-            else:
-                div_text.append(f"**{info['emoji']} {div_rank}:** *Posto disponível*")
-        embed.add_field(name="🐉 II. COMANDANTES DE DIVISÃO", value="\n".join(div_text), inline=False)
-
-        # III. CORPO DE OFICIAIS
-        oficiais_text = []
-        for of_rank in ["Alto-Capitão", "Capitão", "Mestre de Armas"]:
-            info = get_guard_rank_info(of_rank)
-            mems = rank_groups.get(of_rank, [])
-            count = len(mems)
-            if mems:
-                m_lines = [f"<@{s['user_id']}> (`{s['char_name']}`)" for s in mems[:4]]
-                if count > 4:
-                    m_lines.append(f"*+{count - 4} oficiais*")
-                oficiais_text.append(f"• **{info['emoji']} {of_rank} ({count}):** {', '.join(m_lines)}")
-            else:
-                oficiais_text.append(f"• **{info['emoji']} {of_rank} (0):** *Nenhum oficial*")
-        embed.add_field(name="⚜️ III. CORPO DE OFICIAIS", value="\n".join(oficiais_text), inline=False)
-
-        # IV. TROPA & RECRUTAMENTO
-        tropa_text = []
-        for tr_rank in ["Guarda", "Recruta"]:
-            info = get_guard_rank_info(tr_rank)
-            mems = rank_groups.get(tr_rank, [])
-            count = len(mems)
-            if mems:
-                s_lines = []
-                for s in mems[:6]:
-                    tempo_str = format_service_time(s.get("joined_at"))
-                    destaque = ""
-                    if tr_rank == "Recruta":
-                        try:
-                            dt = datetime.fromisoformat(str(s.get("joined_at")).replace("Z", "+00:00"))
-                            if dt.tzinfo is None:
-                                dt = dt.replace(tzinfo=timezone.utc)
-                            if (datetime.now(timezone.utc) - dt).days >= 7:
-                                destaque = " ⭐ **[Apto a Promoção!]**"
-                        except Exception:
-                            pass
-                    s_lines.append(f"• <@{s['user_id']}> (`{s['char_name']}`) — ⏱️ *{tempo_str}*{destaque}")
-                if count > 6:
-                    s_lines.append(f"*...e mais {count - 6} soldados na linha de frente.*")
-                tropa_text.append(f"**{info['emoji']} {tr_rank} ({count}):**\n" + "\n".join(s_lines))
-            else:
-                tropa_text.append(f"**{info['emoji']} {tr_rank} (0):** *Sem soldados cadastrados*")
-
-        embed.add_field(name="🛡️ IV. TROPA & RECRUTAMENTO", value="\n\n".join(tropa_text), inline=False)
-
-        embed.set_footer(text="Quartel de Riften • \"Um cavaleiro de Riften equivale a 5. Riften forja lendas.\"")
-        await interaction.followup.send(embed=embed)
+        embed = await generate_hierarchy_embed(interaction.guild)
+        view = GuardHierarchyPanelView()
+        await interaction.followup.send(embed=embed, view=view)
 
     # ----------------------------------------------------
     # PROMOÇÃO E REBAIXAMENTO MILITAR
@@ -512,16 +624,12 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
                 ephemeral=True
             )
 
-        next_rank = GUARD_RANKS[cur_tier]  # Próxima patente na hierarquia
+        next_rank = GUARD_RANKS[cur_tier]
         tempo_servico = format_service_time(member_data.get("joined_at"))
 
-        # 1. Atualiza no banco
         await db.set_clan_rank(membro.id, interaction.guild_id, next_rank["name"])
-
-        # 2. Sincroniza cargos no Discord
         await sync_guard_rank_role(interaction.guild, membro, next_rank["name"])
 
-        # 3. Atualiza apelido
         try:
             char_name = member_data.get("char_name", membro.display_name)
             new_nick = f"[{next_rank['name']}] {char_name}"
@@ -751,7 +859,6 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             rank_info = get_guard_rank_info(rank_name)
             soldo = rank_info["soldo"]
 
-            # Checa se é membro da guarda
             if any(r["name"].lower() in rank_name.lower() for r in GUARD_RANKS):
                 await db.add_guard_payment(
                     guild_id=interaction.guild_id,
@@ -795,9 +902,6 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         )
         await interaction.followup.send(embed=embed)
 
-    # ----------------------------------------------------
-    # PAGAMENTOS INDIVIDUAIS E HISTÓRICO
-    # ----------------------------------------------------
     @app_commands.command(name="pagar_guarda", description="Emite o pagamento de soldo ou bônus para um guarda.")
     @app_commands.describe(
         guarda="Guarda que receberá o pagamento",

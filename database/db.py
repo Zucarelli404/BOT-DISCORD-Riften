@@ -41,7 +41,8 @@ class Database:
             # Adiciona colunas retrocompatíveis caso a tabela já exista
             for col in [
                 "role_cidadao_id", "role_comerciante_id", "role_guarda_id",
-                "role_capitao_id", "guard_requests_channel_id"
+                "role_capitao_id", "guard_requests_channel_id",
+                "guard_hierarchy_channel_id", "guard_hierarchy_message_id"
             ]:
                 try:
                     await db.execute(f"ALTER TABLE guild_settings ADD COLUMN {col} INTEGER;")
@@ -298,6 +299,28 @@ class Database:
                 ON CONFLICT(guild_id) DO UPDATE SET {key} = excluded.{key};
             """.format(key=key), (guild_id, value))
             await db.commit()
+
+    async def set_guard_hierarchy_panel(self, guild_id: int, channel_id: int, message_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                INSERT INTO guild_settings (guild_id, guard_hierarchy_channel_id, guard_hierarchy_message_id)
+                VALUES (?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    guard_hierarchy_channel_id = excluded.guard_hierarchy_channel_id,
+                    guard_hierarchy_message_id = excluded.guard_hierarchy_message_id;
+            """, (guild_id, channel_id, message_id))
+            await db.commit()
+
+    async def get_guard_hierarchy_panels(self) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT guild_id, guard_hierarchy_channel_id, guard_hierarchy_message_id
+                FROM guild_settings
+                WHERE guard_hierarchy_channel_id IS NOT NULL AND guard_hierarchy_message_id IS NOT NULL;
+            """)
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
 
     # ==========================================
     # MÉTODOS: CLÃ / RPG

@@ -63,6 +63,7 @@ class RiftenBot(commands.Bot):
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
         from cogs.shops import RealEstateCatalogView, ShopManagementView
+        from cogs.guard_payroll import GuardHierarchyPanelView
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
         self.add_view(EventAttendanceView())
@@ -72,6 +73,7 @@ class RiftenBot(commands.Bot):
         self.add_view(FinancialPanelView())
         self.add_view(RealEstateCatalogView())
         self.add_view(ShopManagementView())
+        self.add_view(GuardHierarchyPanelView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands
@@ -94,6 +96,15 @@ class RiftenBot(commands.Bot):
         logger.info(f"  Servidores conectados: {len(self.guilds)}")
         logger.info(f"  discord.py versão: {discord.__version__}")
         logger.info(f"==================================================")
+
+        # Sincronização direta e instantânea em cada servidor conectado para limpar cache
+        for guild in self.guilds:
+            try:
+                self.tree.copy_global_to(guild=guild)
+                synced_guild = await self.tree.sync(guild=guild)
+                logger.info(f"  ⚡ {len(synced_guild)} Slash Commands atualizados instantaneamente em: {guild.name}")
+            except Exception as e:
+                logger.error(f"  ❌ Erro ao sincronizar no servidor {guild.name}: {e}")
 
         # Define status de atividade
         activity = discord.Activity(
