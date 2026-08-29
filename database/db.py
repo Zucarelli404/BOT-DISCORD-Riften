@@ -279,6 +279,21 @@ class Database:
                 );
             """)
 
+            # 13. Profissões dos Cidadãos & Níveis de Maestria
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS member_professions (
+                    user_id INTEGER,
+                    guild_id INTEGER,
+                    gathering_prof TEXT DEFAULT '',
+                    gathering_level TEXT DEFAULT 'Novato',
+                    crafting_prof TEXT DEFAULT '',
+                    crafting_level TEXT DEFAULT 'Novato',
+                    craft_points INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, guild_id)
+                );
+            """)
+
             await db.commit()
 
     # ==========================================
@@ -1102,6 +1117,58 @@ class Database:
             """, (shop_id, limit))
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
+
+    # ==========================================
+    # MÉTODOS: PROFISSÕES & NÍVEIS DE MAESTRIA
+    # ==========================================
+    async def set_member_profession(self, user_id: int, guild_id: int, prof_type: str, prof_name: str):
+        """Define ou atualiza a profissão (gathering ou crafting) de um membro."""
+        col = "gathering_prof" if prof_type == "gathering" else "crafting_prof"
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(f"""
+                INSERT INTO member_professions (user_id, guild_id, {col})
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    {col} = excluded.{col},
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, prof_name))
+            await db.commit()
+
+    async def set_member_profession_level(self, user_id: int, guild_id: int, prof_type: str, level_name: str):
+        """Define o nível de maestria (Novato, Aprendiz, etc.) da profissão de um membro."""
+        col = "gathering_level" if prof_type == "gathering" else "crafting_level"
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(f"""
+                INSERT INTO member_professions (user_id, guild_id, {col})
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    {col} = excluded.{col},
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, level_name))
+            await db.commit()
+
+    async def set_member_both_levels(self, user_id: int, guild_id: int, level_name: str):
+        """Atualiza o nível de maestria geral para ambas as profissões do membro."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                INSERT INTO member_professions (user_id, guild_id, gathering_level, crafting_level)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id, guild_id) DO UPDATE SET
+                    gathering_level = excluded.gathering_level,
+                    crafting_level = excluded.crafting_level,
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (user_id, guild_id, level_name, level_name))
+            await db.commit()
+
+    async def get_member_professions(self, user_id: int, guild_id: int) -> Optional[Dict[str, Any]]:
+        """Retorna os dados completos das profissões e níveis do membro."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT * FROM member_professions WHERE user_id = ? AND guild_id = ?
+            """, (user_id, guild_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
 
 
 # Instância global do banco de dados
