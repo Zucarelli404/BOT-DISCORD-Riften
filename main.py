@@ -225,6 +225,7 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         embed.add_field(
             name="💰 Soldos & Finanças Militares",
             value=(
+                "• `/pagamento_total` — Calcula o valor total da folha militar a ser paga para a Guarda.\n"
                 "• `/pagar_folha_patentes` — *(Oficial)* Paga toda a tropa conforme suas patentes.\n"
                 "• `/pagar_guarda [guarda] [valor]` — Emite pagamento de soldo avulso com recibo.\n"
                 "• `/pagar_folha_guarda [valor]` — Paga soldo fixo em lote para toda a tropa.\n"

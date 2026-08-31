@@ -115,6 +115,7 @@ Quando o bot iniciar, você verá no terminal a confirmação de que os Slash Co
 | `/cla_membros` | Todos | Lista membros do clã ordenados por patente. |
 | `/minhas_profissoes` | Todos | Exibe suas profissões de coleta e artesanato ativas. |
 | `/extrato_guarda [membro]` | Todos | Consulta o extrato de soldos de um guarda. |
+| `/pagamento_total` | Todos | Calcula o valor total a ser pago para toda a Guarda de Riften. |
 | `/pagar_guarda [membro] [valor]` | Capitão / Admin | Emite pagamento de soldo com recibo e log. |
 | `/pagar_folha_guarda [valor]` | Capitão / Admin | Paga o soldo de toda a guarnição em lote. |
 | `/folha_historico` | Capitão / Admin | Exibe os últimos pagamentos feitos na guarda. |

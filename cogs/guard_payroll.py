@@ -271,8 +271,8 @@ async def sync_guard_rank_role(guild: discord.Guild, member: discord.Member, new
                 pass
 
 
-async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
-    """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften sincronizado com o Discord."""
+async def get_all_guild_guards(guild: discord.Guild) -> Dict[int, Dict]:
+    """Coleta, sincroniza e classifica todos os soldados da Guarda por sua patente canônica mais alta."""
     db_members = await db.get_all_clan_members(guild.id)
     settings = await db.get_guild_settings(guild.id) or {}
     role_guarda_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
@@ -367,7 +367,7 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                 matched_ranks.append(get_guard_rank_info(role_aliases[r_name]))
 
         if matched_ranks:
-            # Seleciona a patente de MAIOR TIER (ex: se o player possui Guarda + Comandante, vai para Comandante)
+            # Seleciona a patente de MAIOR TIER
             best_rank = max(matched_ranks, key=lambda x: x["tier"])
             matched_rank = best_rank["name"]
 
@@ -403,6 +403,13 @@ async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
                     )
                 except Exception:
                     pass
+
+    return all_guards
+
+
+async def generate_hierarchy_embed(guild: discord.Guild) -> discord.Embed:
+    """Gera o Embed rico e oficial do Quadro Geral da Guarda de Riften sincronizado com o Discord."""
+    all_guards = await get_all_guild_guards(guild)
 
     # Agrupa por patente oficial
     rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
@@ -1609,6 +1616,104 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
             )
 
         embed.set_footer(text="Caserna de Riften • \"Muralhas não recuam\"")
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(
+        name="pagamento_total",
+        description="Calcula o valor total do pagamento/soldos a ser pago para a Guarda de Riften."
+    )
+    async def pagamento_total(self, interaction: discord.Interaction):
+        """Calcula e exibe a soma total dos soldos devidos à Guarda por patente e efetivo ativo."""
+        await interaction.response.defer()
+
+        guild = interaction.guild
+        if not guild:
+            return await interaction.followup.send(
+                embed=error_embed("Erro", "Este comando só pode ser executado dentro de um servidor."),
+                ephemeral=True
+            )
+
+        all_guards = await get_all_guild_guards(guild)
+        if not all_guards:
+            return await interaction.followup.send(
+                embed=warning_embed(
+                    "Guarnição Vazia",
+                    "Nenhum guarda ou oficial juramentado foi localizado registrado no servidor."
+                )
+            )
+
+        # Agrupa por patente oficial
+        rank_groups: Dict[str, List[Dict]] = {r["name"]: [] for r in reversed(GUARD_RANKS)}
+        for g_id, g_data in all_guards.items():
+            r_name = g_data["rank_name"]
+            if r_name in rank_groups:
+                rank_groups[r_name].append(g_data)
+
+        total_efetivo = len(all_guards)
+        total_folha = 0
+
+        # Busca saldo do cofre real para verificação
+        vault = await db.get_treasury_vault(interaction.guild_id)
+        cofre_saldo = vault.get("balance", 0) if vault else 0
+
+        embed = clan_embed(
+            "💰 Folha de Pagamento Total — Guarda de Riften",
+            f"Demonstrativo orçamentário completo da remuneração militar da Caserna:\n"
+            f"───────────────────────────────────────────\n"
+            f"👥 **Efetivo Total da Guarda:** `{total_efetivo}` combatente(s)\n"
+        )
+
+        current_division = ""
+        for r in reversed(GUARD_RANKS):
+            members_in_rank = rank_groups.get(r["name"], [])
+            count = len(members_in_rank)
+            soldo = r["soldo"]
+            subtotal = count * soldo
+            total_folha += subtotal
+
+            if r["division"] != current_division:
+                current_division = r["division"]
+                embed.add_field(name=f"🏛️ {current_division}", value="──────────────", inline=False)
+
+            if count > 0:
+                names = [m["char_name"] for m in members_in_rank]
+                names_str = ", ".join(names[:4])
+                if len(names) > 4:
+                    names_str += f" e +{len(names)-4}"
+                member_desc = f" ({names_str})"
+            else:
+                member_desc = " *(Nenhum)*"
+
+            embed.add_field(
+                name=f"{r['emoji']} {r['name']} ({count})",
+                value=(
+                    f"💵 Soldo: `{soldo:,} moedas`\n"
+                    f"💳 Subtotal: **`{subtotal:,}`** moedas\n"
+                    f"🛡️ Membros:{member_desc}"
+                ),
+                inline=True
+            )
+
+        # Status do Cofre
+        if cofre_saldo >= total_folha:
+            status_cofre = "✅ **Cofre Real:** Saldo suficiente para cobrir a folha!"
+        else:
+            deficit = total_folha - cofre_saldo
+            status_cofre = f"⚠️ **Cofre Real:** Saldo insuficiente! Faltam `{deficit:,}` moedas."
+
+        embed.add_field(
+            name="📊 Resumo Financeiro & Orçamento",
+            value=(
+                f"💰 **Total Geral da Folha:** `💎 {total_folha:,} Moedas de Ouro`\n"
+                f"🏦 **Saldo Atual do Cofre:** `{cofre_saldo:,} Moedas de Ouro`\n"
+                f"{status_cofre}\n"
+                f"───────────────────────────────────────────\n"
+                f"👉 *Para emitir os pagamentos automaticamente:* `/pagar_folha_patentes`"
+            ),
+            inline=False
+        )
+
+        embed.set_footer(text=f"Caserna de Riften • Solicitado por {interaction.user.display_name}")
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(
