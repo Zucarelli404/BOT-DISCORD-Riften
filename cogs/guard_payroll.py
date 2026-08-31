@@ -953,68 +953,46 @@ class BarracksPanelView(discord.ui.View):
 # GERAÇÃO DO EMBED DO PAINEL DE RELATÓRIOS (PRISÕES, PROCURADOS & DECRETOS)
 # ==============================================================================
 async def generate_guard_reports_embed(guild: discord.Guild) -> discord.Embed:
-    """Gera o Embed rico do Painel Central de Relatórios Militares da Guarda de Riften."""
+    """Gera o Embed rico e oficial do Painel de Relatórios da Guarda."""
     stats = await db.get_guard_reports_stats(guild.id)
-    recent_arrests = await db.get_guard_arrests(guild.id, limit=3, status="Preso")
-    recent_wanted = await db.get_guard_wanted(guild.id, status="Ativo")
-    recent_decrees = await db.get_guard_decrees(guild.id, limit=3)
 
     embed = clan_embed(
-        "📋 CENTRAL DE RELATÓRIOS & DECRETOS — GUARDA DE RIFTEN",
+        "🛡️📋 CENTRAL DE REGISTROS & DECRETOS — GUARDA DE RIFTEN",
         "**\"A LEI É O ESCUDO DE RIFTEN. A ORDEM É A NOSSA ESPADA.\"**\n"
-        "*Painel oficial de controle criminal, registro de ocorrências, mandados de captura e leis marciais:*\n\n"
-        f"🔒 **Prisioneiros nas Masmorras:** `{stats['active_arrests']}` *(Total histórico: {stats['total_arrests']})*\n"
-        f"🎯 **Foragidos Procurados:** `{stats['active_wanted']}` mandados em aberto\n"
-        f"👑 **Decretos do Lorde Comandante:** `{stats['total_decrees']}` éditos publicados\n"
+        "*Painel central para emissão de boletins, mandados de captura e decretos marciais:*\n\n"
+        f"🔒 **Prisioneiros nas Masmorras:** `{stats.get('active_arrests', 0)}` *(Total histórico: {stats.get('total_arrests', 0)})*\n"
+        f"🎯 **Foragidos Procurados:** `{stats.get('active_wanted', 0)}` mandados em aberto\n"
+        f"👑 **Decretos Promulgados:** `{stats.get('total_decrees', 0)}` éditos oficiais\n"
         f"───────────────────────────"
     )
 
-    # 1. Prisões Recentes
-    if recent_arrests:
-        arrest_lines = []
-        for a in recent_arrests:
-            dt = str(a.get('created_at', ''))[:10]
-            arrest_lines.append(f"• 🔒 **{a['prisoner_name']}** — Crime: *{a['crime']}* | Pena: `{a['sentence']}` por <@{a['officer_id']}> [{dt}]")
-        arrest_text = "\n".join(arrest_lines)
-    else:
-        arrest_text = "• *Nenhum prisioneiro detido nas celas no momento.*"
-
+    # 1. Prisões
     embed.add_field(
-        name=f"🔒 PRISÕES RECENTES ({len(recent_arrests)})",
-        value=f"{arrest_text}\n*Use o botão abaixo para registrar novas ocorrências e detenções.*",
+        name="🔒 REGISTRO DE PRISÕES & CELAS",
+        value=(
+            f"• Os boletins de prisão são lavrados e publicados em <#{CHANNEL_ID_RELATORIO_PRISOES}>.\n"
+            f"*Sentinelas e oficiais podem registrar detenções usando o botão abaixo.*"
+        ),
         inline=False
     )
 
     # 2. Mural de Procurados
-    if recent_wanted:
-        wanted_lines = []
-        for w in recent_wanted[:3]:
-            wanted_lines.append(f"• 🎯 **{w['target_name']}** — 💰 `{w['bounty']:,} moedas` | Perigo: **{w['danger_level']}**\n  ↳ *Crimes:* {w['crimes']}")
-        if len(recent_wanted) > 3:
-            wanted_lines.append(f"*...e mais {len(recent_wanted) - 3} foragidos no mural*")
-        wanted_text = "\n".join(wanted_lines)
-    else:
-        wanted_text = "• *Nenhum fugitivo com recompensa ativa no momento.*"
-
     embed.add_field(
-        name=f"🎯 MURAL DE PROCURADOS ({stats['active_wanted']})",
-        value=f"{wanted_text}\n*Consulte o mural completo ou adicione novos mandados de captura.*",
+        name="🎯 MANDADOS DE BUSCA & RECOMPENSAS",
+        value=(
+            f"• Os cartazes de foragidos e recompensas são exibidos em <#{CHANNEL_ID_MURAL_PROCURADOS}>.\n"
+            f"*Adicione novos criminosos procurados usando o botão abaixo.*"
+        ),
         inline=False
     )
 
     # 3. Decretos do Lorde Comandante
-    if recent_decrees:
-        decree_lines = []
-        for d in recent_decrees:
-            dt = str(d.get('created_at', ''))[:10]
-            decree_lines.append(f"• 📜 **Decreto nº {d['decree_number']:03d}** — *\"{d['title']}\"* por <@{d['author_id']}> [{dt}]")
-        decree_text = "\n".join(decree_lines)
-    else:
-        decree_text = "• *Nenhum decreto especial registrado ainda.*"
-
     embed.add_field(
-        name=f"👑 DECRETOS DO LORDE COMANDANTE ({stats['total_decrees']})",
-        value=f"{decree_text}\n*Éditos solenes, leis marciais e regulamentos da Caserna.*",
+        name="👑 DECRETOS DO LORDE COMANDANTE",
+        value=(
+            f"• As leis marciais e éditos solenes são proclamados em <#{CHANNEL_ID_DECRETOS_LORD_COMANDANTE}>.\n"
+            f"*Oficiais e o Lorde Comandante podem emitir decretos oficiais abaixo.*"
+        ),
         inline=False
     )
 
@@ -1091,7 +1069,7 @@ class ArrestRegistrationModal(discord.ui.Modal, title="🔒 Registrar Prisão / 
         report_embed.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/3233/3233497.png")
 
         # Envia no canal oficial de Relatórios de Prisões
-        target_chan = guild.get_channel(CHANNEL_ID_RELATORIO_PRISOES) or discord.utils.get(guild.text_channels, name="ʀᴇʟᴀᴛᴏʀɪᴏ-ᴅᴇ-ᴘʀɪsõᴇs")
+        target_chan = guild.get_channel(CHANNEL_ID_RELATORIO_PRISOES) or discord.utils.get(guild.text_channels, name="ʀᴇʟᴀᴛóʀɪᴏ-ᴅᴇ-ᴘʀɪsõᴇs")
         if target_chan:
             try:
                 await target_chan.send(embed=report_embed)
@@ -1280,87 +1258,12 @@ class GuardReportsPanelView(discord.ui.View):
     async def arrest_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_modal(ArrestRegistrationModal())
 
-    @discord.ui.button(label="Consultar Prisões", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="guard_reports:arrests_list")
-    async def arrests_list_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        arrests = await db.get_guard_arrests(interaction.guild_id, limit=10)
-        if not arrests:
-            return await interaction.followup.send(
-                embed=clan_embed("Masmorras Vazias", "Nenhum registro de prisão encontrado nos arquivos."),
-                ephemeral=True
-            )
-
-        embed = clan_embed(
-            "🔒 Livro de Registros das Masmorras — Riften",
-            "Últimas ocorrências e prisões registradas pela guarnição:\n───────────────────────────"
-        )
-        for a in arrests:
-            dt = str(a.get('created_at', ''))[:10]
-            status_emoji = "🔒" if a['status'] == "Preso" else "🔓"
-            embed.add_field(
-                name=f"{status_emoji} Prisão #{a['arrest_id']:04d} — {a['prisoner_name']}",
-                value=(
-                    f"⚖️ **Crime:** {a['crime']}\n"
-                    f"⛓️ **Pena:** `{a['sentence']}`\n"
-                    f"🛡️ **Oficial:** <@{a['officer_id']}> | Status: **{a['status']}** [{dt}]"
-                ),
-                inline=False
-            )
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
     @discord.ui.button(label="Adicionar Procurado", style=discord.ButtonStyle.danger, emoji="🎯", custom_id="guard_reports:wanted_add")
     async def wanted_add_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_modal(WantedRegistrationModal())
 
-    @discord.ui.button(label="Mural de Procurados", style=discord.ButtonStyle.primary, emoji="👁️", custom_id="guard_reports:wanted_list")
-    async def wanted_list_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        wanted = await db.get_guard_wanted(interaction.guild_id, status="Ativo")
-        if not wanted:
-            return await interaction.followup.send(
-                embed=success_embed("Mural Limpo", "Não há nenhum foragido procurado ativo no momento. O feudo está em paz!"),
-                ephemeral=True
-            )
-
-        embed = error_embed(
-            "🎯 MURAL DE PROCURADOS — VIVOS OU MORTOS",
-            "Mandados de busca e captura emitidos pela Capitania de Riften:\n───────────────────────────"
-        )
-        for w in wanted:
-            dt = str(w.get('created_at', ''))[:10]
-            embed.add_field(
-                name=f"💀 {w['target_name']} — Recompensa: 💰 {w['bounty']:,} moedas",
-                value=(
-                    f"⚠️ **Perigo:** `{w['danger_level']}`\n"
-                    f"📜 **Crimes:** *{w['crimes']}*\n"
-                    f"🛡️ **Emitido por:** <@{w['reported_by']}> [{dt}]"
-                ),
-                inline=False
-            )
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-    @discord.ui.button(label="Decretos do Lorde", style=discord.ButtonStyle.success, emoji="👑", custom_id="guard_reports:decrees")
+    @discord.ui.button(label="Emitir Decreto", style=discord.ButtonStyle.success, emoji="👑", custom_id="guard_reports:decrees")
     async def decrees_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        decrees = await db.get_guard_decrees(interaction.guild_id, limit=5)
-        
-        embed = clan_embed(
-            "👑 Decretos Oficiais do Lorde Comandante",
-            "Éditos e leis militares atualmente em vigor na guarnição de Riften:\n───────────────────────────"
-        )
-        if decrees:
-            for d in decrees:
-                dt = str(d.get('created_at', ''))[:10]
-                content_preview = d['content'][:250] + ("..." if len(d['content']) > 250 else "")
-                embed.add_field(
-                    name=f"📜 Decreto nº {d['decree_number']:03d} — {d['title']}",
-                    value=f"{content_preview}\n*Promulgado por <@{d['author_id']}> em {dt}*",
-                    inline=False
-                )
-        else:
-            embed.description += "\n*Nenhum decreto registrado ainda.*"
-
-        # Verifica se o usuário é oficial para exibir botão de emitir decreto
         user_roles = {r.name.lower() for r in interaction.user.roles}
         officer_ids = {
             ROLE_ID_LORDE_COMANDANTE, ROLE_ID_GUARDA_REAL, ROLE_ID_COMANDANTE,
@@ -1368,11 +1271,16 @@ class GuardReportsPanelView(discord.ui.View):
         }
         user_ids = {r.id for r in interaction.user.roles}
         is_officer = interaction.user.guild_permissions.administrator or bool(officer_ids.intersection(user_ids)) or any(
-            x in user_roles for x in ["lorde comandante", "lord comandante", "comandante", "capitão", "alto-capitão"]
+            x in user_roles for x in ["lorde comandante", "lord comandante", "comandante", "capitão", "alto-capitão", "mestre de armas"]
         )
 
-        view = DecreesView(is_officer=is_officer)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        if not is_officer:
+            return await interaction.response.send_message(
+                embed=error_embed("Acesso Negado", "Apenas o **Lorde Comandante e Oficiais** podem promulgar decretos marciais."),
+                ephemeral=True
+            )
+
+        await interaction.response.send_modal(DecreeModal())
 
     @discord.ui.button(label="Atualizar", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="guard_reports:refresh")
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
