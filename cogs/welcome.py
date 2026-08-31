@@ -11,7 +11,7 @@ from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import (
     COLOR_DEFAULT, COLOR_SUCCESS, COLOR_ERROR, COLOR_CLAN,
-    ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
+    ROLE_ID_CIDADAO, ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
     ROLE_ID_LORDE_COMANDANTE, ROLE_ID_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS
 )
 
@@ -392,7 +392,7 @@ class ClassRegistrationModal(discord.ui.Modal):
         }
 
         setting_key, class_display, rank_name = role_map[self.class_type]
-        role_id = settings.get(setting_key)
+        role_id = settings.get(setting_key) or (ROLE_ID_CIDADAO if self.class_type == "cidadao" else None)
         role = guild.get_role(role_id) if role_id else None
 
         # 1. Atualizar o apelido no Discord (sem prefixos de classe)
@@ -489,12 +489,12 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
             return
 
         # 1. Atribuição Automática de Cargo de Entrada (Auto-Role)
-        autorole_id = settings.get("autorole_id")
+        autorole_id = settings.get("autorole_id") or ROLE_ID_CIDADAO
         if autorole_id:
             role = guild.get_role(autorole_id)
             if role:
                 try:
-                    await member.add_roles(role, reason="Riften Bot - Auto-Role de Entrada")
+                    await member.add_roles(role, reason="Riften Bot - Auto-Role / Cargo Padrão de Cidadão")
                 except discord.Forbidden:
                     pass
 
@@ -575,7 +575,7 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
             "Comerciante": "role_comerciante_id",
             "Guarda": "role_guarda_id"
         }
-        role_id = settings.get(role_keys[classe]) or (ROLE_ID_GUARDA if classe == "Guarda" else None)
+        role_id = settings.get(role_keys[classe]) or (ROLE_ID_CIDADAO if classe == "Cidadão" else (ROLE_ID_GUARDA if classe == "Guarda" else None))
         role = guild.get_role(role_id) if role_id else None
 
         new_nick = nome_ou_nick
