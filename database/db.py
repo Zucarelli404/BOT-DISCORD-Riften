@@ -43,12 +43,54 @@ class Database:
                 "role_cidadao_id", "role_comerciante_id", "role_guarda_id",
                 "role_capitao_id", "guard_requests_channel_id",
                 "guard_hierarchy_channel_id", "guard_hierarchy_message_id",
-                "guard_barracks_channel_id", "guard_barracks_message_id"
+                "guard_barracks_channel_id", "guard_barracks_message_id",
+                "guard_reports_channel_id", "guard_reports_message_id"
             ]:
                 try:
                     await db.execute(f"ALTER TABLE guild_settings ADD COLUMN {col} INTEGER;")
                 except Exception:
                     pass
+
+            # 1.1 Tabelas de Relatórios Militares: Prisões, Procurados e Decretos
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS guard_arrests (
+                    arrest_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    prisoner_name TEXT NOT NULL,
+                    crime TEXT NOT NULL,
+                    sentence TEXT NOT NULL,
+                    officer_id INTEGER NOT NULL,
+                    notes TEXT DEFAULT '',
+                    status TEXT DEFAULT 'Preso', -- 'Preso', 'Liberado', 'Fiança Paga', 'Fugitivo'
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS guard_wanted (
+                    wanted_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    target_name TEXT NOT NULL,
+                    bounty INTEGER DEFAULT 0,
+                    crimes TEXT NOT NULL,
+                    danger_level TEXT DEFAULT 'Médio', -- 'Baixo', 'Médio', 'Alto', 'Extremo ⚠️'
+                    reported_by INTEGER NOT NULL,
+                    status TEXT DEFAULT 'Ativo', -- 'Ativo', 'Capturado', 'Eliminado'
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS guard_decrees (
+                    decree_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    decree_number INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    author_id INTEGER NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
 
             # Tabela de Pedidos de Alistamento na Guarda
             await db.execute("""
@@ -388,6 +430,28 @@ class Database:
                 SELECT guild_id, guard_barracks_channel_id, guard_barracks_message_id
                 FROM guild_settings
                 WHERE guard_barracks_channel_id IS NOT NULL AND guard_barracks_message_id IS NOT NULL;
+            """)
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def set_guard_reports_panel(self, guild_id: int, channel_id: int, message_id: int):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("""
+                INSERT INTO guild_settings (guild_id, guard_reports_channel_id, guard_reports_message_id)
+                VALUES (?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    guard_reports_channel_id = excluded.guard_reports_channel_id,
+                    guard_reports_message_id = excluded.guard_reports_message_id;
+            """, (guild_id, channel_id, message_id))
+            await db.commit()
+
+    async def get_guard_reports_panels(self) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT guild_id, guard_reports_channel_id, guard_reports_message_id
+                FROM guild_settings
+                WHERE guard_reports_channel_id IS NOT NULL AND guard_reports_message_id IS NOT NULL;
             """)
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
@@ -1393,6 +1457,154 @@ class Database:
                 WHERE order_id = ?
             """, (channel_id, message_id, order_id))
             await db.commit()
+
+    # ==========================================
+    # MÉTODOS: RELATÓRIOS MILITARES (PRISÕES, PROCURADOS & DECRETOS)
+    # ==========================================
+    async def add_guard_arrest(
+        self,
+        guild_id: int,
+        prisoner_name: str,
+        crime: str,
+        sentence: str,
+        officer_id: int,
+        notes: str = "",
+        status: str = "Preso"
+    ) -> int:
+        """Registra uma nova prisão efetuada pela Guarda."""
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                INSERT INTO guard_arrests (guild_id, prisoner_name, crime, sentence, officer_id, notes, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (guild_id, prisoner_name, crime, sentence, officer_id, notes, status))
+            await db.commit()
+            return cursor.lastrowid
+
+    async def get_guard_arrests(self, guild_id: int, limit: int = 15, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Retorna os registros de prisões efetuadas."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            if status:
+                cursor = await db.execute("""
+                    SELECT * FROM guard_arrests
+                    WHERE guild_id = ? AND status = ?
+                    ORDER BY arrest_id DESC LIMIT ?
+                """, (guild_id, status, limit))
+            else:
+                cursor = await db.execute("""
+                    SELECT * FROM guard_arrests
+                    WHERE guild_id = ?
+                    ORDER BY arrest_id DESC LIMIT ?
+                """, (guild_id, limit))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def update_arrest_status(self, arrest_id: int, status: str) -> bool:
+        """Atualiza o status de uma prisão (ex: 'Liberado', 'Fiança Paga', 'Fugitivo')."""
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                UPDATE guard_arrests
+                SET status = ?
+                WHERE arrest_id = ?
+            """, (status, arrest_id))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def add_guard_wanted(
+        self,
+        guild_id: int,
+        target_name: str,
+        bounty: int,
+        crimes: str,
+        danger_level: str,
+        reported_by: int
+    ) -> int:
+        """Adiciona um indivíduo ao Mural de Procurados de Riften."""
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                INSERT INTO guard_wanted (guild_id, target_name, bounty, crimes, danger_level, reported_by, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'Ativo')
+            """, (guild_id, target_name, bounty, crimes, danger_level, reported_by))
+            await db.commit()
+            return cursor.lastrowid
+
+    async def get_guard_wanted(self, guild_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Retorna os foragidos registrados no Mural de Procurados."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            if status:
+                cursor = await db.execute("""
+                    SELECT * FROM guard_wanted
+                    WHERE guild_id = ? AND status = ?
+                    ORDER BY wanted_id DESC
+                """, (guild_id, status))
+            else:
+                cursor = await db.execute("""
+                    SELECT * FROM guard_wanted
+                    WHERE guild_id = ?
+                    ORDER BY wanted_id DESC
+                """, (guild_id,))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def update_wanted_status(self, wanted_id: int, status: str) -> bool:
+        """Atualiza o status de um procurado ('Capturado', 'Eliminado', 'Ativo')."""
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("""
+                UPDATE guard_wanted
+                SET status = ?
+                WHERE wanted_id = ?
+            """, (status, wanted_id))
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def add_guard_decree(self, guild_id: int, title: str, content: str, author_id: int) -> int:
+        """Emite um novo Decreto Oficial do Lorde Comandante."""
+        async with aiosqlite.connect(self.db_path) as db:
+            # Pega o próximo número sequencial de decreto para o servidor
+            cursor = await db.execute("SELECT COALESCE(MAX(decree_number), 0) + 1 FROM guard_decrees WHERE guild_id = ?", (guild_id,))
+            next_num = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("""
+                INSERT INTO guard_decrees (guild_id, decree_number, title, content, author_id)
+                VALUES (?, ?, ?, ?, ?)
+            """, (guild_id, next_num, title, content, author_id))
+            await db.commit()
+            return next_num
+
+    async def get_guard_decrees(self, guild_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+        """Retorna os decretos e editais militares vigentes."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("""
+                SELECT * FROM guard_decrees
+                WHERE guild_id = ?
+                ORDER BY decree_number DESC LIMIT ?
+            """, (guild_id, limit))
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_guard_reports_stats(self, guild_id: int) -> Dict[str, int]:
+        """Estatísticas consolidadas de Prisões, Procurados e Decretos."""
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute("SELECT COUNT(*) FROM guard_arrests WHERE guild_id = ? AND status = 'Preso'", (guild_id,))
+            active_arrests = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM guard_arrests WHERE guild_id = ?", (guild_id,))
+            total_arrests = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM guard_wanted WHERE guild_id = ? AND status = 'Ativo'", (guild_id,))
+            active_wanted = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM guard_decrees WHERE guild_id = ?", (guild_id,))
+            total_decrees = (await cursor.fetchone())[0]
+
+            return {
+                "active_arrests": active_arrests,
+                "total_arrests": total_arrests,
+                "active_wanted": active_wanted,
+                "total_decrees": total_decrees
+            }
 
 
 # Instância global do banco de dados

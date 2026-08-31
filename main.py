@@ -63,7 +63,7 @@ class RiftenBot(commands.Bot):
         from cogs.professions import ProfessionsPanelView
         from cogs.financial import FinancialPanelView
         from cogs.shops import MarketBoardView, OrderActionView
-        from cogs.guard_payroll import GuardHierarchyPanelView, BarracksPanelView
+        from cogs.guard_payroll import GuardHierarchyPanelView, BarracksPanelView, GuardReportsPanelView
         self.add_view(TicketLaunchView())
         self.add_view(TicketControlView())
         self.add_view(EventAttendanceView())
@@ -76,6 +76,7 @@ class RiftenBot(commands.Bot):
         self.add_view(OrderActionView(order_id=0, requester_id=0))
         self.add_view(GuardHierarchyPanelView())
         self.add_view(BarracksPanelView())
+        self.add_view(GuardReportsPanelView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands
@@ -204,9 +205,12 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
             "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────"
         )
         embed.add_field(
-            name="🏰 Hierarquia Oficial & Efetivo",
+            name="🏰 Hierarquia Oficial & Painéis",
             value=(
                 "• `/guarda_hierarquia` — Exibe o Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
+                "• `/painel_hierarquia_fixo [canal]` — *(Admin)* Fixa o Painel de Hierarquia auto-atualizável.\n"
+                "• `/painel_quartel [canal]` — *(Admin)* Fixa o Painel de Fortalezas (GreenWell / Mistveil).\n"
+                "• `/painel_relatorios [canal]` — *(Admin)* Fixa o Painel de Prisões, Procurados e Decretos.\n"
                 "• `/criar_cargos_guarda` — *(Admin)* Cria automaticamente no Discord os 8 cargos oficiais.\n"
                 "• `/tabela_soldos` — Exibe a tabela oficial de remuneração da Caserna por patente."
             ),

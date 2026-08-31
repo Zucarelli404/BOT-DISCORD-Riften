@@ -119,6 +119,7 @@ Quando o bot iniciar, você verá no terminal a confirmação de que os Slash Co
 | `/pagar_guarda [membro] [valor]` | Capitão / Admin | Emite pagamento de soldo com recibo e log. |
 | `/pagar_folha_guarda [valor]` | Capitão / Admin | Paga o soldo de toda a guarnição em lote. |
 | `/folha_historico` | Capitão / Admin | Exibe os últimos pagamentos feitos na guarda. |
+| `/painel_relatorios` | Administrador / Oficial | Publica o Painel de Prisões, Procurados e Decretos. |
 | `/painel_profissoes` | Administrador | Publica painel de seleção de Coleta e Artesanato. |
 | `/criar_cargos_profissoes` | Administrador | Cria automaticamente todos os cargos de ofício no Discord. |
 | `/painel_boasvindas` | Administrador | Publica o painel de registro de classes (Cidadão/Comerciante/Guarda). |
