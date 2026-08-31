@@ -82,7 +82,7 @@ GUARD_RANKS = [
         "division": "IV. Tropa & Recrutamento",
         "emoji": "🗡️",
         "tier": 1,
-        "soldo": 300,
+        "soldo": 2000,
         "color": discord.Color.from_rgb(149, 165, 166),  # Cinza Prata
         "desc": "Recruta em período de provação e teste de lealdade."
     },
@@ -91,7 +91,7 @@ GUARD_RANKS = [
         "division": "IV. Tropa & Recrutamento",
         "emoji": "🛡️",
         "tier": 2,
-        "soldo": 600,
+        "soldo": 3000,
         "color": discord.Color.from_rgb(26, 188, 156),  # Turquesa
         "desc": "Soldado veterano juramentado. Executa patrulhas, combate de linha e escoltas."
     },
@@ -102,7 +102,7 @@ GUARD_RANKS = [
         "division": "III. Corpo de Oficiais",
         "emoji": "🪖",
         "tier": 3,
-        "soldo": 1200,
+        "soldo": 3500,
         "color": discord.Color.from_rgb(52, 152, 219),  # Azul Aço
         "desc": "Responsável pelo treinamento diário, disciplina da tropa e aprovação de novos combatentes."
     },
@@ -111,7 +111,7 @@ GUARD_RANKS = [
         "division": "III. Corpo de Oficiais",
         "emoji": "⚔️",
         "tier": 4,
-        "soldo": 2000,
+        "soldo": 4000,
         "color": discord.Color.from_rgb(155, 89, 182),  # Roxo Real
         "desc": "Oficial experiente responsável pela execução de ordens táticas, gestão de contingente e liderança direta das escalas de serviço."
     },
@@ -120,7 +120,7 @@ GUARD_RANKS = [
         "division": "III. Corpo de Oficiais",
         "emoji": "⚜️",
         "tier": 5,
-        "soldo": 3000,
+        "soldo": 4500,
         "color": discord.Color.from_rgb(230, 126, 34),  # Laranja Nobre
         "desc": "O oficial mais graduado e condecorado da guarnição. Atua como braço direito dos comandantes de divisão, coordena as operações conjuntas entre os capitães e é o herdeiro direto de qualquer vaga aberta no comando divisional."
     },
@@ -131,7 +131,7 @@ GUARD_RANKS = [
         "division": "II. Comandantes de Divisão",
         "emoji": "🐺",
         "tier": 6,
-        "soldo": 4500,
+        "soldo": 5000,
         "color": discord.Color.from_rgb(39, 174, 96),  # Verde Floresta
         "desc": "Lidera as operações de comando, divisão territorial e proteção das rotas comerciais."
     },
@@ -140,7 +140,7 @@ GUARD_RANKS = [
         "division": "II. Comandantes de Divisão",
         "emoji": "🛡️",
         "tier": 7,
-        "soldo": 5500,
+        "soldo": 5000,
         "color": discord.Color.from_rgb(192, 57, 43),  # Carmesim Real
         "desc": "Tropa de choque e elite do feudo. Responsável pela Guarda Real, repressão pesada e proteção do Trono."
     },
@@ -151,7 +151,7 @@ GUARD_RANKS = [
         "division": "I. Alto Comando",
         "emoji": "👑",
         "tier": 8,
-        "soldo": 8000,
+        "soldo": 5500,
         "color": discord.Color.from_rgb(241, 196, 15),  # Dourado Supremo
         "desc": "Autoridade suprema do feudo. Dita a lei marcial, administra o tesouro da caserna e responde apenas ao Trono."
     }
