@@ -382,6 +382,8 @@ class Database:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     completed_at TIMESTAMP DEFAULT NULL
                 );
+            """)
+
             # Índices de Performance nas tabelas de histórico e transações
             await db.execute("CREATE INDEX IF NOT EXISTS idx_guard_payroll_guild ON guard_payroll(guild_id, created_at);")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_treasury_trans_guild ON treasury_transactions(guild_id, created_at);")

@@ -104,11 +104,13 @@ class TicketControlView(discord.ui.View):
         creator = guild.get_member(ticket["user_id"])
         claimed_by = guild.get_member(ticket.get("claimed_by") or 0)
 
+        creator_mention = creator.mention if creator else f"<@{ticket.get('user_id', 0)}>"
+
         if log_channel:
             log_embed = clan_embed(
                 f"📋 Transcrição — Ticket #{ticket_id}",
                 f"**Canal:** `#{channel.name}`\n"
-                f"**Criado por:** {creator.mention if creator else f'<@{ticket[\"user_id\"]}>'}\n"
+                f"**Criado por:** {creator_mention}\n"
                 f"**Atendente:** {claimed_by.mention if claimed_by else '*Não assumido*'}\n"
                 f"**Fechado por:** {interaction.user.mention}\n"
                 f"**Data de Fechamento:** <t:{int(datetime.now(timezone.utc).timestamp())}:F>"
