@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID
+from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID, COLOR_CLAN
 from database.db import db
 from utils.embeds import base_embed, clan_embed
 
@@ -77,6 +77,8 @@ class RiftenBot(commands.Bot):
         self.add_view(GuardHierarchyPanelView())
         self.add_view(BarracksPanelView())
         self.add_view(GuardReportsPanelView())
+        # HelpNavView é persistente para o menu /ajuda nunca expirar
+        self.add_view(HelpNavView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands
@@ -100,15 +102,6 @@ class RiftenBot(commands.Bot):
         logger.info(f"  discord.py versão: {discord.__version__}")
         logger.info(f"==================================================")
 
-        # Sincronização direta e instantânea em cada servidor conectado para limpar cache
-        for guild in self.guilds:
-            try:
-                self.tree.copy_global_to(guild=guild)
-                synced_guild = await self.tree.sync(guild=guild)
-                logger.info(f"  ⚡ {len(synced_guild)} Slash Commands atualizados instantaneamente em: {guild.name}")
-            except Exception as e:
-                logger.error(f"  ❌ Erro ao sincronizar no servidor {guild.name}: {e}")
-
         # Define status de atividade
         activity = discord.Activity(
             type=discord.ActivityType.watching,
@@ -127,9 +120,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
     """Gera o Embed específico para a categoria selecionada."""
 
     if category == "shops":
-        embed = clan_embed(
+        embed = base_embed(
             "🏪 Central de Ajuda — Comércios, Imóveis & Trabalhadores Reais",
-            "Sistema completo de gestão comercial, propriedades e empregos reais do servidor.\n───────────────────────────"
+            "Sistema completo de gestão comercial, propriedades e empregos reais do servidor.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🏷️ Mercado Imobiliário & Propriedades",
@@ -173,9 +167,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "professions":
-        embed = clan_embed(
+        embed = base_embed(
             "⚒️ Central de Ajuda — Ofícios, Profissões & Níveis de Maestria",
-            "Especializações de trabalho com progressão de habilidades e cargos automáticos.\n───────────────────────────"
+            "Especializações de trabalho com progressão de habilidades e cargos automáticos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🌿 Coleta & 🔨 Artesanato",
@@ -199,10 +194,11 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "guard":
-        embed = clan_embed(
+        embed = base_embed(
             "🛡️ Central de Ajuda — Quartel & Guarda de Riften",
             "**\"MURALHAS NÃO RECUAM.\"**\n"
-            "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────"
+            "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🏰 Hierarquia Oficial & Painéis",
@@ -242,9 +238,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "financial":
-        embed = clan_embed(
+        embed = base_embed(
             "🏛️ Central de Ajuda — Tesouraria & Cofre Real de Riften",
-            "Controle das finanças públicas, arrecadação da cidade e cofre real.\n───────────────────────────"
+            "Controle das finanças públicas, arrecadação da cidade e cofre real.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="💰 Cofre Real & Arrecadação",
@@ -258,9 +255,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "clan_rpg":
-        embed = clan_embed(
+        embed = base_embed(
             "🏰 Central de Ajuda — Gestão de Clã & Nobres",
-            "Fundação de Casas Nobres, focos (Mercenário, Comércio, Militar, etc.), cofre e lealdade.\n───────────────────────────"
+            "Fundação de Casas Nobres, focos (Mercenário, Comércio, Militar, etc.), cofre e lealdade.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="👑 Fundação & Gestão de Clã / Casa Nobre",
@@ -295,9 +293,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "welcome":
-        embed = clan_embed(
+        embed = base_embed(
             "🎭 Central de Ajuda — Boas-Vindas & Classes de Cidadãos",
-            "Recepção de novos membros, alistamento com aprovação e cargos automáticos.\n───────────────────────────"
+            "Recepção de novos membros, alistamento com aprovação e cargos automáticos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🚪 Entrada & Alistamento",
@@ -319,9 +318,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "tickets":
-        embed = clan_embed(
+        embed = base_embed(
             "📩 Central de Ajuda — Suporte & Sistema de Tickets",
-            "Atendimento privado com geração dinâmica de canais e histórico.\n───────────────────────────"
+            "Atendimento privado com geração dinâmica de canais e histórico.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🎫 Atendimento Privado",
@@ -336,9 +336,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "admin":
-        embed = clan_embed(
+        embed = base_embed(
             "⚙️ Central de Ajuda — Configurações Administrativas",
-            "Painel de configuração de canais, categorias e cargos do servidor.\n───────────────────────────"
+            "Painel de configuração de canais, categorias e cargos do servidor.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🔧 Comandos de Configuração",
@@ -478,8 +479,9 @@ class HelpCategorySelect(discord.ui.Select):
 
 class HelpNavView(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=300)
+        super().__init__(timeout=None)  # Persistente — não expira
         self.add_item(HelpCategorySelect())
+
 
 
 @bot.tree.command(name="ajuda", description="Exibe a lista de comandos categorizada e interativa do bot Riften.")
