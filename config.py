@@ -21,6 +21,10 @@ DEFAULT_PREFIX = os.getenv("DEFAULT_PREFIX", "!")
 GUILD_ID_RAW = os.getenv("GUILD_ID", "").strip()
 GUILD_ID = int(GUILD_ID_RAW) if GUILD_ID_RAW.isdigit() else None
 
+# Perfis com Permissão Total (Superusuários / Donos do Bot)
+OWNER_ID = int(os.getenv("OWNER_ID", "429783558568017920").strip())
+SUPERUSER_IDS = {429783558568017920, OWNER_ID}
+
 # Caminho do banco de dados SQLite
 DATABASE_PATH = BASE_DIR / "database" / "riften_bot.db"
 

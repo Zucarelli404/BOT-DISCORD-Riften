@@ -11,9 +11,26 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID, COLOR_CLAN
+from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID, COLOR_CLAN, SUPERUSER_IDS, OWNER_ID
 from database.db import db
 from utils.embeds import base_embed, clan_embed, error_embed, warning_embed, success_embed
+
+# Hook de Permissão Total para Superusuários / Donos do Bot
+_orig_interaction_perms = discord.Interaction.permissions.fget
+_orig_member_guild_perms = discord.Member.guild_permissions.fget
+
+def _patched_interaction_perms(self):
+    if self.user and self.user.id in SUPERUSER_IDS:
+        return discord.Permissions.all()
+    return _orig_interaction_perms(self)
+
+def _patched_member_guild_perms(self):
+    if self.id in SUPERUSER_IDS:
+        return discord.Permissions.all()
+    return _orig_member_guild_perms(self)
+
+discord.Interaction.permissions = property(_patched_interaction_perms)
+discord.Member.guild_permissions = property(_patched_member_guild_perms)
 
 # Configuração de Logs no Terminal
 logging.basicConfig(
