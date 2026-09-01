@@ -13,7 +13,7 @@ from discord.ext import commands
 
 from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID, COLOR_CLAN
 from database.db import db
-from utils.embeds import base_embed, clan_embed
+from utils.embeds import base_embed, clan_embed, error_embed, warning_embed, success_embed
 
 # Configuração de Logs no Terminal
 logging.basicConfig(
@@ -506,6 +506,36 @@ async def ajuda(interaction: discord.Interaction, categoria: Optional[app_comman
     embed = get_help_embed(cat_val, interaction.user)
     view = HelpNavView()
     await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    """Tratamento global e robusto de erros dos Slash Commands."""
+    if isinstance(error, app_commands.MissingPermissions):
+        perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+        embed = error_embed("Permissão Insuficiente", f"Você não possui a(s) seguinte(s) permissão(ões) para executar este comando:\n{perms}")
+    elif isinstance(error, app_commands.BotMissingPermissions):
+        perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+        embed = error_embed("Permissão do Bot Insuficiente", f"O bot não possui a(s) permissão(ões) necessária(s) no servidor:\n{perms}")
+    elif isinstance(error, app_commands.CommandOnCooldown):
+        embed = warning_embed("Comando em Recarga", f"Aguarde `{error.retry_after:.1f}s` para utilizar este comando novamente.")
+    elif isinstance(error, app_commands.CheckFailure):
+        embed = error_embed("Acesso Não Autorizado", "Você não atende aos requisitos necessários para executar este comando.")
+    elif isinstance(error, app_commands.CommandInvokeError) and isinstance(error.original, discord.errors.NotFound) and error.original.code == 10062:
+        logger.warning(f"Interação expirou antes do bot responder (10062: Unknown interaction) no comando '{interaction.command.name if interaction.command else 'desconhecido'}'.")
+        return
+    else:
+        cmd_name = interaction.command.name if interaction.command else "desconhecido"
+        logger.error(f"Erro não tratado no comando '/{cmd_name}': {error}", exc_info=error)
+        embed = error_embed("Erro ao Executar Comando", f"Ocorreu um erro interno ao processar o comando `/{cmd_name}`:\n`{str(error)[:200]}`")
+
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+    except Exception as send_err:
+        logger.error(f"Falha ao enviar mensagem de erro da interação: {send_err}")
 
 
 def main():

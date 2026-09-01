@@ -752,14 +752,24 @@ class Database:
             """, (event_id, user_id, guild_id, status))
             await db.commit()
 
-    async def get_event_attendees(self, event_id: int) -> List[Dict[str, Any]]:
+    async def set_event_attendance(self, event_id: int, user_id: int, guild_id: int, status: str):
+        return await self.set_attendance(event_id, user_id, guild_id, status)
+
+    async def get_event_attendance(self, event_id: int) -> List[Dict[str, Any]]:
+        return await self.get_event_attendees(event_id)
+
+    async def increment_attendance(self, user_id: int, guild_id: int):
         async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cursor = await db.execute("""
-                SELECT user_id, status FROM event_attendance WHERE event_id = ?
-            """, (event_id,))
-            rows = await cursor.fetchall()
-            return [dict(r) for r in rows]
+            await db.execute("""
+                UPDATE clan_members
+                SET attendance_count = attendance_count + 1
+                WHERE user_id = ? AND guild_id = ?
+            """, (user_id, guild_id))
+            await db.commit()
+
+    async def get_treasury_vault(self, guild_id: int) -> Dict[str, Any]:
+        return await self.get_treasury_summary(guild_id)
+
 
     # ==========================================
     # MÉTODOS: TICKETS
