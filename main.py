@@ -218,8 +218,9 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
             COLOR_CLAN
         )
         embed.add_field(
-            name="🏰 Hierarquia Oficial & Painéis",
+            name="🏰 Hierarquia Oficial, Painéis & Avisos",
             value=(
+                "• `/aviso_guarda` — *(Oficial)* Publica comunicados oficiais (Pagamento, Profissão, Expedição, Reunião, Guerra).\n"
                 "• `/guarda_hierarquia` — Exibe o Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
                 "• `/painel_hierarquia_fixo [canal]` — *(Admin)* Fixa o Painel de Hierarquia auto-atualizável.\n"
                 "• `/painel_quartel [canal]` — *(Admin)* Fixa o Painel de Fortalezas (GreenWell / Mistveil).\n"
