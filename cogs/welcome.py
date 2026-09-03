@@ -558,7 +558,6 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
         nome_ou_nick="Nome ou Nick de RPG do membro",
         classe="Classe do membro (Cidadão, Comerciante ou Guarda)"
     )
-    @app_commands.checks.has_permissions(manage_roles=True)
     async def registrar(
         self,
         interaction: discord.Interaction,
@@ -568,7 +567,31 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
     ):
         await interaction.response.defer(ephemeral=False)
         guild = interaction.guild
+
+        # 1. Validação de Permissão (Admin, Gerenciar Cargos ou Oficiais/Capitães)
+        is_admin = interaction.user.guild_permissions.administrator
+        has_manage_roles = interaction.user.guild_permissions.manage_roles
+
+        user_role_ids = {r.id for r in interaction.user.roles}
+        officer_role_ids = {
+            ROLE_ID_LORDE_COMANDANTE, ROLE_ID_GUARDA_REAL, ROLE_ID_COMANDANTE,
+            ROLE_ID_CAPITAO_REAL, ROLE_ID_CAPITAO, ROLE_ID_MESTRE_DE_ARMAS
+        }
         settings = await db.get_guild_settings(guild.id) or {}
+        role_capitao_id = settings.get("role_capitao_id")
+        if role_capitao_id:
+            officer_role_ids.add(role_capitao_id)
+
+        is_officer = bool(officer_role_ids.intersection(user_role_ids))
+
+        if not (is_admin or has_manage_roles or is_officer):
+            return await interaction.followup.send(
+                embed=error_embed(
+                    "Acesso Negado ⛔",
+                    "Você precisa ser **Administrador**, ter a permissão de **Gerenciar Cargos** ou ser um **Capitão/Oficial** para registrar membros!"
+                ),
+                ephemeral=True
+            )
 
         role_keys = {
             "Cidadão": "role_cidadao_id",

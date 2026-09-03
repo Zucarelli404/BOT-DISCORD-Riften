@@ -13,7 +13,7 @@ from discord.ext import commands
 
 from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID
 from database.db import db
-from utils.embeds import base_embed, clan_embed
+from utils.embeds import base_embed, clan_embed, error_embed
 
 # Configuração de Logs no Terminal
 logging.basicConfig(
@@ -37,6 +37,31 @@ class RiftenBot(commands.Bot):
             intents=intents,
             help_command=None
         )
+        self.tree.on_error = self.on_tree_error
+
+    async def on_tree_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        """Tratamento global e amigável para todos os erros de Slash Commands."""
+        if isinstance(error, app_commands.MissingPermissions):
+            perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+            embed = error_embed("Permissão Insuficiente ⛔", f"Você não possui a(s) permissão(ões) necessária(s) para usar este comando:\n{perms}")
+        elif isinstance(error, app_commands.BotMissingPermissions):
+            perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+            embed = error_embed("Permissão do Bot Insuficiente ⚠️", f"O bot precisa das seguintes permissões no servidor para executar essa ação:\n{perms}")
+        elif isinstance(error, app_commands.CheckFailure):
+            embed = error_embed("Acesso Negado ⛔", "Você não possui permissão para executar este comando.")
+        elif isinstance(error, app_commands.CommandOnCooldown):
+            embed = error_embed("Comando em Espera ⏳", f"Aguarde `{error.retry_after:.1f}s` antes de usar este comando novamente.")
+        else:
+            logger.error(f"Erro no Slash Command '{interaction.command.name if interaction.command else 'desconhecido'}': {error}", exc_info=error)
+            embed = error_embed("Erro ao Executar Comando ❌", f"Ocorreu uma falha ao processar este comando:\n`{str(error)[:200]}`")
+
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            else:
+                await interaction.response.send_message(embed=embed, ephemeral=True)
+        except Exception:
+            pass
 
     async def setup_hook(self):
         """Inicializa banco de dados, carrega Cogs, Views persistentes e sincroniza Slash Commands."""
