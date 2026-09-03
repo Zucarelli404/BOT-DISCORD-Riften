@@ -18,10 +18,11 @@ import zoneinfo
 from database.db import db
 from utils.embeds import success_embed, error_embed, base_embed, clan_embed, warning_embed
 from config import (
-    COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN,
+    COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_CLAN, COLOR_ERROR,
     ROLE_ID_GUARDA, ROLE_ID_CAPITAO, ROLE_ID_CAPITAO_REAL, ROLE_ID_GUARDA_REAL,
     ROLE_ID_LORDE_COMANDANTE, ROLE_ID_COMANDANTE, ROLE_ID_MESTRE_DE_ARMAS,
-    CHANNEL_ID_MURAL_PROCURADOS, CHANNEL_ID_RELATORIO_PRISOES, CHANNEL_ID_DECRETOS_LORD_COMANDANTE
+    CHANNEL_ID_MURAL_PROCURADOS, CHANNEL_ID_RELATORIO_PRISOES, CHANNEL_ID_DECRETOS_LORD_COMANDANTE,
+    CHANNEL_ID_AVISOS_GUARDA
 )
 
 
@@ -2444,6 +2445,256 @@ class GuardPayrollCog(commands.Cog, name="Guarda & Hierarquia Militar"):
         embed.description += "\n" + "\n".join(lines)
         await interaction.followup.send(embed=embed)
 
+    # ----------------------------------------------------
+    # COMUNICADOS & AVISOS OFICIAIS DA GUARDA
+    # ----------------------------------------------------
+    @app_commands.command(
+        name="aviso_guarda",
+        description="Publica comunicados oficiais da Guarda no canal de avisos militares."
+    )
+    @app_commands.describe(
+        tipo="Selecione o modelo oficial de comunicado militar",
+        data_hora="Data e horário do evento (ex: 'Hoje às 20h30', 'Sábado 19:00')",
+        detalhes_extras="Instruções, local de encontro, armamento ou requisitos complementares",
+        mencionar="Escolha se deseja mencionar a tropa ou o servidor",
+        canal="Canal de destino (Padrão: canal oficial de avisos da Guarda)",
+        titulo_custom="Título livre (usado quando selecionar o modelo 'Personalizado')",
+        mensagem_custom="Texto livre do aviso (usado quando selecionar o modelo 'Personalizado')"
+    )
+    @app_commands.choices(
+        tipo=[
+            app_commands.Choice(name="💰 Dia do Pagamento (Soldos Militares)", value="pagamento"),
+            app_commands.Choice(name="⚒️ Cadastrar Profissão (Ofício & Identidade)", value="profissao"),
+            app_commands.Choice(name="🏹 Expedição & Patrulha Militar", value="expedicao"),
+            app_commands.Choice(name="📜 Reunião Geral da Caserna", value="reuniao"),
+            app_commands.Choice(name="⚔️ Alerta de Guerra & Defesa de Riften", value="guerra"),
+            app_commands.Choice(name="✍️ Personalizado (Comunicado Livre)", value="personalizado"),
+        ],
+        mencionar=[
+            app_commands.Choice(name="🚫 Não mencionar ninguém", value="none"),
+            app_commands.Choice(name="🛡️ Mencionar Cargo da Guarda", value="guard_role"),
+            app_commands.Choice(name="📢 Mencionar @everyone", value="everyone"),
+            app_commands.Choice(name="🔔 Mencionar @here", value="here"),
+        ]
+    )
+    async def aviso_guarda(
+        self,
+        interaction: discord.Interaction,
+        tipo: app_commands.Choice[str],
+        data_hora: Optional[str] = None,
+        detalhes_extras: Optional[str] = None,
+        mencionar: Optional[app_commands.Choice[str]] = None,
+        canal: Optional[discord.TextChannel] = None,
+        titulo_custom: Optional[str] = None,
+        mensagem_custom: Optional[str] = None
+    ):
+        await interaction.response.defer(ephemeral=True)
+
+        if not await self._check_commander_permission(interaction):
+            return await interaction.followup.send(
+                embed=error_embed(
+                    "Acesso Negado",
+                    "Apenas os **Oficiais da Guarda**, Capitães ou Administradores podem emitir avisos militares oficiais."
+                ),
+                ephemeral=True
+            )
+
+        guild = interaction.guild
+        if not guild:
+            return await interaction.followup.send(
+                embed=error_embed("Erro", "Este comando só pode ser executado dentro de um servidor."),
+                ephemeral=True
+            )
+
+        # Determina o canal de destino (especificado ou padrão ID 1543777975588360282)
+        target_chan = canal or guild.get_channel(CHANNEL_ID_AVISOS_GUARDA) or interaction.channel
+        if not target_chan or not isinstance(target_chan, discord.TextChannel):
+            target_chan = interaction.channel
+
+        tipo_val = tipo.value
+        color = COLOR_CLAN
+        thumb_url = "https://cdn-icons-png.flaticon.com/512/1067/1067357.png"
+
+        if tipo_val == "pagamento":
+            title = "💰 COMUNICADO OFICIAL — PAGAMENTO DE SOLDOS & VENCIMENTOS"
+            desc = (
+                "**\"A honra alimenta o espírito, mas o ouro da Caserna recompensa a lealdade.\"**\n\n"
+                "Por ordem do Alto Comando e da Capitania de Riften, os **soldos e gratificações de serviço militar** "
+                "estão liberados para pagamento aos soldados e oficiais juramentados da Caserna."
+            )
+            color = COLOR_WARNING
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/2953/2953363.png"
+            embed = base_embed(title, desc, color)
+            embed.add_field(name="🏛️ Local do Pagamento", value="`Quartel General / Caserna de Riften`", inline=True)
+            embed.add_field(name="⏰ Data & Horário", value=f"`{data_hora or 'Conforme escala da Capitania'}`", inline=True)
+            embed.add_field(
+                name="📜 Diretrizes de Apresentação",
+                value="• Apresentar-se devidamente fardado perante os Oficiais Pagadores.\n"
+                      "• Manter a ordem nas filas da tesouraria do Quartel.\n"
+                      "• Ausências não justificadas serão reportadas ao Lorde Comandante.",
+                inline=False
+            )
+
+        elif tipo_val == "profissao":
+            title = "⚒️ EDITAL PÚBLICO — CADASTRO DE PROFISSÕES & IDENTIDADE DE RIFTEN"
+            desc = (
+                "**\"Uma cidade forte ergue-se pelas mãos de seus artesãos, caçadores e soldados.\"**\n\n"
+                "O Conselho de Riften convoca todos os cidadãos, novos membros e combatentes a registrarem formalmente seu "
+                "**Nome de Personagem** e **Profissão Ativa** nos livros oficiais da cidade."
+            )
+            color = COLOR_DEFAULT
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/2592/2592317.png"
+            embed = base_embed(title, desc, color)
+            embed.add_field(
+                name="🪪 Como Registrar sua Identidade",
+                value="Dirija-se ao canal de registro e utilize o painel interativo (`/painel_profissoes` ou `/painel_registro`) para gravar seu nome no RPG.",
+                inline=False
+            )
+            embed.add_field(
+                name="🌿 Coleta & 🔨 Artesanato",
+                value="Escolha 1 profissão ativa (Mineração, Pesca, Forja, Alquimia, etc.) para abastecer os mercados e fortalecer a economia.",
+                inline=True
+            )
+            embed.add_field(
+                name="⚔️ Alistamento na Guarda",
+                value="Caso sua vocação seja defender as muralhas, candidate-se ao posto de Recruta perante os Capitães.",
+                inline=True
+            )
+            if data_hora:
+                embed.add_field(name="⏱️ Prazo Sugerido", value=f"`{data_hora}`", inline=False)
+
+        elif tipo_val == "expedicao":
+            title = "🏹 CONVOCAÇÃO MILITAR — EXPEDIÇÃO & PATRULHA EXTERNA"
+            desc = (
+                "**\"Para além dos portões de Riften, a natureza selvagem e os perigos testam a fibra dos nossos guerreiros.\"**\n\n"
+                "A Guarnição convoca combatentes juramentados para uma **Expedição Armada de Reconhecimento e Caçada** além dos limites seguros da fortaleza."
+            )
+            color = COLOR_SUCCESS
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/3233/3233483.png"
+            embed = base_embed(title, desc, color)
+            embed.add_field(name="📍 Ponto de Concentração", value="`Portões Principais de Riften`", inline=True)
+            embed.add_field(name="⏰ Horário de Partida", value=f"`{data_hora or 'Imediato / Conforme ordem do Oficial'}`", inline=True)
+            embed.add_field(
+                name="🛡️ Equipamento & Preparação",
+                value="• Armadura revisada e armas afiadas.\n"
+                      "• Provisões de marcha, tochas e poções de cura/vigor.\n"
+                      "• Obediência estrita aos comandos do líder da expedição.",
+                inline=False
+            )
+            embed.add_field(
+                name="🏆 Recompensas & Espólios",
+                value="Todos os recursos raros, minérios e espólios conquistados serão partilhados entre a tropa participante.",
+                inline=False
+            )
+
+        elif tipo_val == "reuniao":
+            title = "📜 CONVOCAÇÃO GERAL — REUNIÃO DA CASERNA & CONSELHO"
+            desc = (
+                "**\"A disciplina inabalável e o alinhamento tático são a espinha dorsal de Riften.\"**\n\n"
+                "Por determinação do Lorde Comandante e do Corpo de Oficiais, todos os soldados, recrutas e graduados da Guarda estão "
+                "**convocados para Reunião Geral de Alinhamento e Instrução Militar**."
+            )
+            color = COLOR_CLAN
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/1067/1067357.png"
+            embed = base_embed(title, desc, color)
+            embed.add_field(name="🏰 Local da Reunião", value="`Salão de Guerra da Caserna / Canal de Voz da Guarda`", inline=True)
+            embed.add_field(name="⏰ Data & Horário", value=f"`{data_hora or 'Consulte o canal de voz'}`", inline=True)
+            embed.add_field(
+                name="🎯 Pauta Principal",
+                value="• Diretrizes táticas e rotas de patrulha.\n"
+                      "• Relatórios de prisões e foragidos procurados.\n"
+                      "• Avaliação de recrutas e promoções por mérito.\n"
+                      "• Alinhamento disciplinar da tropa.",
+                inline=False
+            )
+            embed.add_field(
+                name="⚠️ Presença Obrigatória",
+                value="A presença de todos os militares ativos é indispensável. Justifique imprevistos previamente aos Capitães.",
+                inline=False
+            )
+
+        elif tipo_val == "guerra":
+            title = "⚔️ ALERTA VERMELHO — DECLARAÇÃO DE GUERRA & DEFESA TOTAL"
+            desc = (
+                "**\"MURALHAS NÃO RECUAM! QUE O IMPACTO DO NOSSO AÇO FAÇA RECUAR QUALQUER INVASOR!\"**\n\n"
+                "A guarnição de Riften entra oficialmente em **ESTADO DE GUERRA E PRONTIDÃO MÁXIMA DE COMBATE**. "
+                "Todas as forças defensivas e civis devem mobilizar-se imediatamente."
+            )
+            color = COLOR_ERROR
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/1022/1022331.png"
+            embed = base_embed(title, desc, color)
+            embed.add_field(name="🛡️ Estado de Prontidão", value="`MÁXIMA / CÓDIGO VERMELHO`", inline=True)
+            embed.add_field(name="⏰ Mobilização Geral", value=f"`{data_hora or 'IMEDIATA'}`", inline=True)
+            embed.add_field(
+                name="🏹 Ordens Táticas de Batalha",
+                value="• **Guarda Real & Nobres:** Proteção do Paço Municipal e pontos nevrálgicos.\n"
+                      "• **Cavaleiros & Tropa Regular:** Guarnição dos portões norte/sul e adarves.\n"
+                      "• **Arqueiros:** Posições elevadas nas torres de vigia.\n"
+                      "• **Cidadãos & Artesãos:** Recolham-se às fortificações seguras.",
+                inline=False
+            )
+            embed.add_field(
+                name="🩸 Decreto Militar",
+                value="Inimigos e invasores flagrados no perímetro serão tratados com a justiça sumária do aço.",
+                inline=False
+            )
+
+        else:  # personalizado
+            custom_t = titulo_custom.strip() if titulo_custom else "Comunicado da Guarda de Riften"
+            title = f"📢 COMUNICADO OFICIAL — {custom_t.upper()}"
+            desc = mensagem_custom.strip() if mensagem_custom else "Comunicado oficial emitido pelo Alto Comando e Capitania da Guarda de Riften."
+            color = COLOR_CLAN
+            thumb_url = "https://cdn-icons-png.flaticon.com/512/1067/1067357.png"
+            embed = base_embed(title, desc, color)
+            if data_hora:
+                embed.add_field(name="⏰ Data & Horário", value=f"`{data_hora}`", inline=True)
+
+        if detalhes_extras:
+            embed.add_field(name="📌 Observações & Instruções", value=detalhes_extras, inline=False)
+
+        embed.set_thumbnail(url=thumb_url)
+        embed.set_footer(
+            text=f"Emitido por {interaction.user.display_name} • Caserna de Riften",
+            icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else None
+        )
+
+        # Menção opcional
+        mention_content = None
+        if mencionar:
+            m_val = mencionar.value
+            if m_val == "everyone":
+                mention_content = "@everyone"
+            elif m_val == "here":
+                mention_content = "@here"
+            elif m_val == "guard_role":
+                settings = await db.get_guild_settings(guild.id) or {}
+                role_g_id = settings.get("role_guarda_id") or ROLE_ID_GUARDA
+                guard_role = guild.get_role(role_g_id) if role_g_id else None
+                if not guard_role:
+                    guard_role = discord.utils.get(guild.roles, name="Guarda")
+                mention_content = guard_role.mention if guard_role else "**[Guarda de Riften]**"
+
+        try:
+            sent_msg = await target_chan.send(content=mention_content, embed=embed)
+            await interaction.followup.send(
+                embed=success_embed(
+                    "Aviso Publicado com Sucesso!",
+                    f"O comunicado militar foi enviado em {target_chan.mention}.\n[Clique aqui para visualizar a mensagem]({sent_msg.jump_url})"
+                ),
+                ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                embed=error_embed("Permissão Insuficiente", f"O bot não possui permissão para enviar mensagens em {target_chan.mention}."),
+                ephemeral=True
+            )
+        except Exception as e:
+            await interaction.followup.send(
+                embed=error_embed("Erro ao Enviar", f"Ocorreu um erro ao publicar o aviso:\n`{e}`"),
+                ephemeral=True
+            )
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(GuardPayrollCog(bot))
+

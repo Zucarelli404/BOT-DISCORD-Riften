@@ -2,10 +2,26 @@
 Gerenciador de Banco de Dados assíncrono usando aiosqlite.
 """
 
+import time
 import aiosqlite
 from typing import Optional, List, Dict, Any
 from pathlib import Path
 from config import DATABASE_PATH
+
+# Allowlist de colunas válidas em guild_settings para prevenir SQL injection
+_VALID_GUILD_SETTINGS_COLUMNS = {
+    "welcome_channel_id", "welcome_message", "autorole_id", "log_channel_id",
+    "ticket_category_id", "ticket_support_role_id", "ticket_log_channel_id",
+    "role_cidadao_id", "role_comerciante_id", "role_guarda_id", "role_capitao_id",
+    "guard_requests_channel_id", "guard_hierarchy_channel_id", "guard_hierarchy_message_id",
+    "guard_barracks_channel_id", "guard_barracks_message_id",
+    "guard_reports_channel_id", "guard_reports_message_id",
+}
+
+# Cache simples em memória para guild_settings (TTL: 60 segundos)
+_guild_settings_cache: Dict[int, Dict] = {}
+_guild_settings_cache_ts: Dict[int, float] = {}
+_SETTINGS_CACHE_TTL = 60.0  # segundos
 
 
 class Database:
@@ -17,7 +33,10 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
         async with aiosqlite.connect(self.db_path) as db:
+            # Ativa WAL mode para melhor concorrência (leituras não bloqueiam escritas)
+            await db.execute("PRAGMA journal_mode = WAL;")
             await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute("PRAGMA synchronous = NORMAL;")
 
             # 1. Configurações por Guild/Servidor
             await db.execute("""
@@ -329,25 +348,21 @@ class Database:
                 );
             """)
 
-            # 13. Profissões dos Cidadãos & Níveis de Maestria
-            await db.execute("""
-                CREATE TABLE IF NOT EXISTS member_professions (
-                    user_id INTEGER,
-                    guild_id INTEGER,
-                    char_name TEXT DEFAULT '',
-                    profession TEXT DEFAULT '',
-                    category TEXT DEFAULT '',
-                    level TEXT DEFAULT 'Novato',
-                    lore TEXT DEFAULT '',
-                    gathering_prof TEXT DEFAULT '',
-                    gathering_level TEXT DEFAULT 'Novato',
-                    crafting_prof TEXT DEFAULT '',
-                    crafting_level TEXT DEFAULT 'Novato',
-                    craft_points INTEGER DEFAULT 0,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    PRIMARY KEY (user_id, guild_id)
-                );
-            """)
+            # 13. Colunas extras retrocompatíveis para member_professions
+            # (a tabela já foi criada na seção 7 acima; aqui só garantimos as colunas opcionais)
+            for col_def in [
+                "char_name TEXT DEFAULT ''",
+                "profession TEXT DEFAULT ''",
+                "category TEXT DEFAULT ''",
+                "level TEXT DEFAULT 'Novato'",
+                "lore TEXT DEFAULT ''",
+                "craft_points INTEGER DEFAULT 0",
+            ]:
+                col_name = col_def.split()[0]
+                try:
+                    await db.execute(f"ALTER TABLE member_professions ADD COLUMN {col_def};")
+                except Exception:
+                    pass
 
             # 14. Mural de Encomendas & Pedidos para Produtores / Coletores
             await db.execute("""
@@ -369,19 +384,48 @@ class Database:
                 );
             """)
 
+            # Índices de Performance nas tabelas de histórico e transações
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_guard_payroll_guild ON guard_payroll(guild_id, created_at);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_treasury_trans_guild ON treasury_transactions(guild_id, created_at);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_shop_trans_shop ON shop_transactions(shop_id, created_at);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_members_guild ON clan_members(guild_id);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_events_guild ON clan_events(guild_id, status);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_market_orders_guild ON market_orders(guild_id, status);")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_guard_applications_guild ON guard_applications(guild_id, status);")
+
             await db.commit()
+
 
     # ==========================================
     # MÉTODOS: GUILD SETTINGS
     # ==========================================
     async def get_guild_settings(self, guild_id: int) -> Optional[Dict[str, Any]]:
+        """Retorna as configurações da guild com cache em memória (TTL 60s)."""
+        now = time.monotonic()
+        if (
+            guild_id in _guild_settings_cache
+            and now - _guild_settings_cache_ts.get(guild_id, 0) < _SETTINGS_CACHE_TTL
+        ):
+            return _guild_settings_cache[guild_id]
+
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute("SELECT * FROM guild_settings WHERE guild_id = ?", (guild_id,))
             row = await cursor.fetchone()
-            return dict(row) if row else None
+            result = dict(row) if row else None
+            _guild_settings_cache[guild_id] = result
+            _guild_settings_cache_ts[guild_id] = now
+            return result
+
+    def _invalidate_settings_cache(self, guild_id: int):
+        """Invalida o cache das configurações de uma guild após atualização."""
+        _guild_settings_cache.pop(guild_id, None)
+        _guild_settings_cache_ts.pop(guild_id, None)
 
     async def update_guild_setting(self, guild_id: int, key: str, value: Any):
+        """Atualiza uma configuração da guild. Usa allowlist para prevenir SQL injection."""
+        if key not in _VALID_GUILD_SETTINGS_COLUMNS:
+            raise ValueError(f"Coluna de configuração inválida ou não permitida: '{key}'")
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute("""
                 INSERT INTO guild_settings (guild_id, {key})
@@ -389,6 +433,7 @@ class Database:
                 ON CONFLICT(guild_id) DO UPDATE SET {key} = excluded.{key};
             """.format(key=key), (guild_id, value))
             await db.commit()
+        self._invalidate_settings_cache(guild_id)
 
     async def set_guard_hierarchy_panel(self, guild_id: int, channel_id: int, message_id: int):
         async with aiosqlite.connect(self.db_path) as db:
@@ -564,16 +609,16 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
 
-    async def get_user_clan(self, arg1: int, arg2: int) -> Optional[Dict[str, Any]]:
+    async def get_user_clan(self, guild_id: int, user_id: int) -> Optional[Dict[str, Any]]:
+        """Retorna os dados do clã ao qual o usuário pertence nesta guild."""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute("""
                 SELECT c.*, cm.clan_role
                 FROM clan_members cm
                 JOIN clans c ON cm.clan_id = c.clan_id
-                WHERE (cm.guild_id = ? AND cm.user_id = ?)
-                   OR (cm.guild_id = ? AND cm.user_id = ?);
-            """, (arg1, arg2, arg2, arg1))
+                WHERE cm.guild_id = ? AND cm.user_id = ?;
+            """, (guild_id, user_id))
             row = await cursor.fetchone()
             return dict(row) if row else None
 
@@ -707,14 +752,24 @@ class Database:
             """, (event_id, user_id, guild_id, status))
             await db.commit()
 
-    async def get_event_attendees(self, event_id: int) -> List[Dict[str, Any]]:
+    async def set_event_attendance(self, event_id: int, user_id: int, guild_id: int, status: str):
+        return await self.set_attendance(event_id, user_id, guild_id, status)
+
+    async def get_event_attendance(self, event_id: int) -> List[Dict[str, Any]]:
+        return await self.get_event_attendees(event_id)
+
+    async def increment_attendance(self, user_id: int, guild_id: int):
         async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cursor = await db.execute("""
-                SELECT user_id, status FROM event_attendance WHERE event_id = ?
-            """, (event_id,))
-            rows = await cursor.fetchall()
-            return [dict(r) for r in rows]
+            await db.execute("""
+                UPDATE clan_members
+                SET attendance_count = attendance_count + 1
+                WHERE user_id = ? AND guild_id = ?
+            """, (user_id, guild_id))
+            await db.commit()
+
+    async def get_treasury_vault(self, guild_id: int) -> Dict[str, Any]:
+        return await self.get_treasury_summary(guild_id)
+
 
     # ==========================================
     # MÉTODOS: TICKETS

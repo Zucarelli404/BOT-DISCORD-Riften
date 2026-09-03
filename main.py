@@ -11,9 +11,27 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID
+from config import DISCORD_TOKEN, DEFAULT_PREFIX, GUILD_ID, COLOR_CLAN, SUPERUSER_IDS, OWNER_ID
 from database.db import db
-from utils.embeds import base_embed, clan_embed, error_embed
+from utils.embeds import base_embed, clan_embed, error_embed, warning_embed, success_embed
+
+# Hook de Permissão Total para Superusuários / Donos do Bot
+_orig_interaction_perms = discord.Interaction.permissions.fget
+_orig_member_guild_perms = discord.Member.guild_permissions.fget
+
+def _patched_interaction_perms(self):
+    if self.user and self.user.id in SUPERUSER_IDS:
+        return discord.Permissions.all()
+    return _orig_interaction_perms(self)
+
+def _patched_member_guild_perms(self):
+    if self.id in SUPERUSER_IDS:
+        return discord.Permissions.all()
+    return _orig_member_guild_perms(self)
+
+discord.Interaction.permissions = property(_patched_interaction_perms)
+discord.Member.guild_permissions = property(_patched_member_guild_perms)
+
 
 # Configuração de Logs no Terminal
 logging.basicConfig(
@@ -102,6 +120,8 @@ class RiftenBot(commands.Bot):
         self.add_view(GuardHierarchyPanelView())
         self.add_view(BarracksPanelView())
         self.add_view(GuardReportsPanelView())
+        # HelpNavView é persistente para o menu /ajuda nunca expirar
+        self.add_view(HelpNavView())
         logger.info("Views persistentes registradas com sucesso.")
 
         # 3. Sincronização dos Slash Commands
@@ -125,15 +145,6 @@ class RiftenBot(commands.Bot):
         logger.info(f"  discord.py versão: {discord.__version__}")
         logger.info(f"==================================================")
 
-        # Sincronização direta e instantânea em cada servidor conectado para limpar cache
-        for guild in self.guilds:
-            try:
-                self.tree.copy_global_to(guild=guild)
-                synced_guild = await self.tree.sync(guild=guild)
-                logger.info(f"  ⚡ {len(synced_guild)} Slash Commands atualizados instantaneamente em: {guild.name}")
-            except Exception as e:
-                logger.error(f"  ❌ Erro ao sincronizar no servidor {guild.name}: {e}")
-
         # Define status de atividade
         activity = discord.Activity(
             type=discord.ActivityType.watching,
@@ -152,9 +163,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
     """Gera o Embed específico para a categoria selecionada."""
 
     if category == "shops":
-        embed = clan_embed(
+        embed = base_embed(
             "🏪 Central de Ajuda — Comércios, Imóveis & Trabalhadores Reais",
-            "Sistema completo de gestão comercial, propriedades e empregos reais do servidor.\n───────────────────────────"
+            "Sistema completo de gestão comercial, propriedades e empregos reais do servidor.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🏷️ Mercado Imobiliário & Propriedades",
@@ -198,9 +210,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "professions":
-        embed = clan_embed(
+        embed = base_embed(
             "⚒️ Central de Ajuda — Ofícios, Profissões & Níveis de Maestria",
-            "Especializações de trabalho com progressão de habilidades e cargos automáticos.\n───────────────────────────"
+            "Especializações de trabalho com progressão de habilidades e cargos automáticos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🌿 Coleta & 🔨 Artesanato",
@@ -224,14 +237,16 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "guard":
-        embed = clan_embed(
+        embed = base_embed(
             "🛡️ Central de Ajuda — Quartel & Guarda de Riften",
             "**\"MURALHAS NÃO RECUAM.\"**\n"
-            "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────"
+            "Comandos militares da guarnição, patentes oficiais, promoções e soldos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
-            name="🏰 Hierarquia Oficial & Painéis",
+            name="🏰 Hierarquia Oficial, Painéis & Avisos",
             value=(
+                "• `/aviso_guarda` — *(Oficial)* Publica comunicados oficiais (Pagamento, Profissão, Expedição, Reunião, Guerra).\n"
                 "• `/guarda_hierarquia` — Exibe o Quadro Geral da Guarnição com divisões e tempo de serviço.\n"
                 "• `/painel_hierarquia_fixo [canal]` — *(Admin)* Fixa o Painel de Hierarquia auto-atualizável.\n"
                 "• `/painel_quartel [canal]` — *(Admin)* Fixa o Painel de Fortalezas (GreenWell / Mistveil).\n"
@@ -267,9 +282,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "financial":
-        embed = clan_embed(
+        embed = base_embed(
             "🏛️ Central de Ajuda — Tesouraria & Cofre Real de Riften",
-            "Controle das finanças públicas, arrecadação da cidade e cofre real.\n───────────────────────────"
+            "Controle das finanças públicas, arrecadação da cidade e cofre real.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="💰 Cofre Real & Arrecadação",
@@ -283,9 +299,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "clan_rpg":
-        embed = clan_embed(
+        embed = base_embed(
             "🏰 Central de Ajuda — Gestão de Clã & Nobres",
-            "Fundação de Casas Nobres, focos (Mercenário, Comércio, Militar, etc.), cofre e lealdade.\n───────────────────────────"
+            "Fundação de Casas Nobres, focos (Mercenário, Comércio, Militar, etc.), cofre e lealdade.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="👑 Fundação & Gestão de Clã / Casa Nobre",
@@ -320,9 +337,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "welcome":
-        embed = clan_embed(
+        embed = base_embed(
             "🎭 Central de Ajuda — Boas-Vindas & Classes de Cidadãos",
-            "Recepção de novos membros, alistamento com aprovação e cargos automáticos.\n───────────────────────────"
+            "Recepção de novos membros, alistamento com aprovação e cargos automáticos.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🚪 Entrada & Alistamento",
@@ -344,9 +362,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "tickets":
-        embed = clan_embed(
+        embed = base_embed(
             "📩 Central de Ajuda — Suporte & Sistema de Tickets",
-            "Atendimento privado com geração dinâmica de canais e histórico.\n───────────────────────────"
+            "Atendimento privado com geração dinâmica de canais e histórico.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🎫 Atendimento Privado",
@@ -361,9 +380,10 @@ def get_help_embed(category: str, user: discord.User = None) -> discord.Embed:
         return embed
 
     elif category == "admin":
-        embed = clan_embed(
+        embed = base_embed(
             "⚙️ Central de Ajuda — Configurações Administrativas",
-            "Painel de configuração de canais, categorias e cargos do servidor.\n───────────────────────────"
+            "Painel de configuração de canais, categorias e cargos do servidor.\n───────────────────────────",
+            COLOR_CLAN
         )
         embed.add_field(
             name="🔧 Comandos de Configuração",
@@ -503,8 +523,9 @@ class HelpCategorySelect(discord.ui.Select):
 
 class HelpNavView(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=300)
+        super().__init__(timeout=None)  # Persistente — não expira
         self.add_item(HelpCategorySelect())
+
 
 
 @bot.tree.command(name="ajuda", description="Exibe a lista de comandos categorizada e interativa do bot Riften.")
@@ -529,6 +550,36 @@ async def ajuda(interaction: discord.Interaction, categoria: Optional[app_comman
     embed = get_help_embed(cat_val, interaction.user)
     view = HelpNavView()
     await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    """Tratamento global e robusto de erros dos Slash Commands."""
+    if isinstance(error, app_commands.MissingPermissions):
+        perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+        embed = error_embed("Permissão Insuficiente", f"Você não possui a(s) seguinte(s) permissão(ões) para executar este comando:\n{perms}")
+    elif isinstance(error, app_commands.BotMissingPermissions):
+        perms = ", ".join(f"`{p}`" for p in error.missing_permissions)
+        embed = error_embed("Permissão do Bot Insuficiente", f"O bot não possui a(s) permissão(ões) necessária(s) no servidor:\n{perms}")
+    elif isinstance(error, app_commands.CommandOnCooldown):
+        embed = warning_embed("Comando em Recarga", f"Aguarde `{error.retry_after:.1f}s` para utilizar este comando novamente.")
+    elif isinstance(error, app_commands.CheckFailure):
+        embed = error_embed("Acesso Não Autorizado", "Você não atende aos requisitos necessários para executar este comando.")
+    elif isinstance(error, app_commands.CommandInvokeError) and isinstance(error.original, discord.errors.NotFound) and error.original.code == 10062:
+        logger.warning(f"Interação expirou antes do bot responder (10062: Unknown interaction) no comando '{interaction.command.name if interaction.command else 'desconhecido'}'.")
+        return
+    else:
+        cmd_name = interaction.command.name if interaction.command else "desconhecido"
+        logger.error(f"Erro não tratado no comando '/{cmd_name}': {error}", exc_info=error)
+        embed = error_embed("Erro ao Executar Comando", f"Ocorreu um erro interno ao processar o comando `/{cmd_name}`:\n`{str(error)[:200]}`")
+
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+    except Exception as send_err:
+        logger.error(f"Falha ao enviar mensagem de erro da interação: {send_err}")
 
 
 def main():

@@ -2,7 +2,7 @@
 Gerador padronizado de Embeds para o bot Riften.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import discord
 from config import COLOR_DEFAULT, COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR, COLOR_CLAN
 
@@ -13,7 +13,7 @@ def base_embed(title: str, description: str = "", color: int = COLOR_DEFAULT) ->
         title=title,
         description=description,
         color=color,
-        timestamp=datetime.utcnow()
+        timestamp=datetime.now(timezone.utc)
     )
     embed.set_footer(text="Riften Management Bot • Sistema de Gestão")
     return embed

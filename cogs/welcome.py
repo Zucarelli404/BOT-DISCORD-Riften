@@ -523,6 +523,27 @@ class WelcomeCog(commands.Cog, name="Boas-Vindas & Classes"):
                 except discord.Forbidden:
                     pass
 
+        # 3. DM Automática de Boas-Vindas ao novo membro
+        try:
+            dm_embed = clan_embed(
+                f"⚔️ Bem-vindo(a) a {guild.name}!",
+                f"Saudações, **{member.display_name}**! Os portões de **Riften** estão abertos para você.\n\n"
+                f"Para se registrar, acesse o servidor e use o painel de boas-vindas.\n\n"
+                f"**Seus caminhos disponíveis:**\n"
+                f"🏛️ **Cidadão** — Vida comunitária, tavernas e eventos do feudo.\n"
+                f"💰 **Comerciante** — Abra sua loja, negocie e movimente o mercado.\n"
+                f"⚔️ **Guarda** — Defenda as muralhas *(requer aprovação dos Capitães)*.\n\n"
+                f"👉 *Use `/painel_boasvindas` no servidor para registrar sua entrada oficial.*\n\n"
+                f"*Que sua estadia em Riften seja próspera e honrosa!* 🛡️"
+            )
+            if guild.icon:
+                dm_embed.set_thumbnail(url=guild.icon.url)
+            dm_embed.set_footer(text=f"{guild.name} • Sistema de Boas-Vindas Automático")
+            await member.send(embed=dm_embed)
+        except discord.HTTPException:
+            # Usuário pode ter DMs desativadas — ignorar silenciosamente
+            pass
+
     @app_commands.command(name="painel_boasvindas", description="Envia o painel fixo de Boas-Vindas e Registro de Classes (Cidadão/Comerciante/Guarda).")
     @app_commands.describe(
         titulo="Título do painel de boas-vindas",
