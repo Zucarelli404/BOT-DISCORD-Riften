@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title Bot Discord - Riften
+title Bot Discord - Windhelm
 color 0B
 
 echo ===================================================
-echo             INICIANDO BOT DISCORD - RIFTEN         
+echo             INICIANDO BOT DISCORD - WINDHELM         
 echo ===================================================
 echo.
 
