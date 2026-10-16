@@ -3,6 +3,7 @@ e alistamento da Guarda com aprovação dos Capitães."""
 
 import asyncio
 import json
+import random
 from pathlib import Path
 from typing import Literal
 
@@ -22,6 +23,20 @@ WELCOME_CHANNEL_ID = 1530693422430556263   # Canal de boas-vindas
 RECRUITS_CHANNEL_ID = 1558271315595624550  # Lista de recrutas
 DECREES_CHANNEL_ID = 1558271213426573334   # Decretos e Leis
 TRAVELER_ROLE_ID = 1530964214347468930      # Cargo automático ao entrar (Viajante)
+
+# Zoeira: o alvo apanhou de martelo do Sven 🔨
+ZOEIRA_USER_ID = 435797071996518400
+ZOEIRA_CHANNEL_IDS = {1558270909746380892, 1554131518685847624}
+ZOEIRA_FRASES = [
+    "🤫 Silêncio! Você só poderá falar quando ganhar do Sven!",
+    "🔨 Shhh... quem apanhou de martelo não tem direito a opinião!",
+    "🤐 Silêncio! Volte quando vencer o Sven num duelo!",
+    "🔨 O Sven mandou avisar: primeiro aguente o martelo, depois fale!",
+    "🛡️ Voz negada! Só falará após derrotar o Sven!",
+    "😴 Ainda dolorido do martelo? Fique quietinho até vencer o Sven!",
+    "📜 Decreto real: o martelado está proibido de falar até derrotar o Sven!",
+    "🔨 *TOC!* Mais uma martelada pra lembrar: silêncio até ganhar do Sven!",
+]
 
 # Cargos padrão (podem ser sobrescritos com /config_entrada)
 DEFAULT_ROLES = {
@@ -354,6 +369,16 @@ class Entrada(commands.Cog):
             except discord.HTTPException:
                 pass
             await asyncio.sleep(1)  # evita rate limit
+
+    @commands.Cog.listener("on_message")
+    async def zoeira_sven(self, message: discord.Message):
+        """Zoeira: responde ao alvo com frases aleatórias nos canais definidos."""
+        if message.author.id != ZOEIRA_USER_ID or message.channel.id not in ZOEIRA_CHANNEL_IDS:
+            return
+        try:
+            await message.reply(random.choice(ZOEIRA_FRASES), mention_author=True)
+        except discord.HTTPException:
+            pass
 
     @app_commands.command(name="painel_boasvindas", description="Publica o painel de registro (Cidadão/Comerciante/Guarda) neste canal.")
     @app_commands.checks.has_permissions(administrator=True)
