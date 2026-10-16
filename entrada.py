@@ -375,10 +375,24 @@ class Entrada(commands.Cog):
         """Zoeira: responde ao alvo com frases aleatórias nos canais definidos."""
         if message.author.id != ZOEIRA_USER_ID or message.channel.id not in ZOEIRA_CHANNEL_IDS:
             return
+        if not _load(SETTINGS_FILE).get("meme_ativo", True):
+            return
         try:
             await message.reply(random.choice(ZOEIRA_FRASES), mention_author=True)
         except discord.HTTPException:
             pass
+
+    @app_commands.command(name="desativa_meme", description="Liga/desliga a zoeira do Sven (alterna a cada uso).")
+    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def desativa_meme(self, interaction: discord.Interaction):
+        data = _load(SETTINGS_FILE)
+        novo = not data.get("meme_ativo", True)
+        data["meme_ativo"] = novo
+        _save(SETTINGS_FILE, data)
+        await interaction.response.send_message(
+            "🔨 Zoeira **LIGADA**." if novo else "🤫 Zoeira **DESLIGADA**.", ephemeral=True
+        )
 
     @app_commands.command(name="painel_boasvindas", description="Publica o painel de registro (Cidadão/Comerciante/Guarda) neste canal.")
     @app_commands.checks.has_permissions(administrator=True)
