@@ -28,6 +28,9 @@ class WindhelmBot(commands.Bot):
             guild = discord.Object(id=int(GUILD_ID))
             self.tree.copy_global_to(guild=guild)
             synced = await self.tree.sync(guild=guild)
+            # Remove comandos globais antigos (do bot Riften) que ainda estão registrados no Discord
+            self.tree.clear_commands(guild=None)
+            await self.tree.sync()
         else:
             synced = await self.tree.sync()
         log.info("Slash commands sincronizados: %d", len(synced))
