@@ -1,6 +1,7 @@
 """Sistema de entrada do Windhelm: boas-vindas com botões (Cidadão / Comerciante / Guarda)
 e alistamento da Guarda com aprovação dos Capitães."""
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Literal
@@ -19,10 +20,12 @@ COLOR_ERR = 0xED4245
 # Canais
 WELCOME_CHANNEL_ID = 1530693422430556263   # Canal de boas-vindas
 RECRUITS_CHANNEL_ID = 1558271315595624550  # Lista de recrutas
+DECREES_CHANNEL_ID = 1558271213426573334   # Decretos e Leis
+TRAVELER_ROLE_ID = 1530964214347468930      # Cargo automático ao entrar (Viajante)
 
 # Cargos padrão (podem ser sobrescritos com /config_entrada)
 DEFAULT_ROLES = {
-    "cidadao": 1530964214347468930,
+    "cidadao": 1558863782409670726,
     "guarda": 1530723203675193445,
     "capitao": 1530724747808215252,
     "comerciante": None,
@@ -273,6 +276,36 @@ class Entrada(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
+        if member.bot:
+            return
+
+        # Cargo automático: Viajante
+        role = member.guild.get_role(TRAVELER_ROLE_ID)
+        if role:
+            try:
+                await member.add_roles(role, reason="Entrada no servidor: Viajante")
+            except discord.HTTPException:
+                pass
+
+        # Mensagem de boas-vindas no PV
+        dm = discord.Embed(
+            title=f"⚔️ Bem-vindo(a) a {member.guild.name}, viajante!",
+            description=(
+                f"Saudações, {member.mention}! Você recebeu o cargo **Viajante**.\n\n"
+                "📜 **Próximos passos:**\n"
+                f"1️⃣ Vá ao canal <#{WELCOME_CHANNEL_ID}> e escolha seu caminho: "
+                "**Cidadão**, **Comerciante** ou **Guarda**.\n"
+                "2️⃣ Preencha o formulário com o nome do seu personagem.\n"
+                "3️⃣ Para a **Guarda**, aguarde a avaliação dos Capitães — você será avisado aqui.\n"
+                f"4️⃣ Acompanhe os <#{DECREES_CHANNEL_ID}> para ficar por dentro das leis da cidade."
+            ),
+            color=COLOR_CLAN,
+        )
+        try:
+            await member.send(embed=dm)
+        except discord.HTTPException:
+            pass  # PV fechado
+
         channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
         if not channel:
             return
@@ -284,6 +317,43 @@ class Entrada(commands.Cog):
             )
         except discord.Forbidden:
             pass
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        """Copia mensagens do canal Decretos e Leis no PV de todos os Cidadãos."""
+        if message.channel.id != DECREES_CHANNEL_ID or not message.guild:
+            return
+        if message.author.id == self.bot.user.id:
+            return
+
+        role_id = get_role_id(message.guild.id, "cidadao")
+        role = message.guild.get_role(role_id) if role_id else None
+        if not role:
+            return
+
+        embed = discord.Embed(
+            title="📜 Decretos e Leis",
+            description=message.content or None,
+            color=COLOR_CLAN,
+            timestamp=message.created_at,
+        )
+        embed.set_author(name=message.author.display_name, icon_url=message.author.display_avatar.url)
+        files_links = [a.url for a in message.attachments]
+        if files_links:
+            embed.add_field(name="📎 Anexos", value="\n".join(files_links), inline=False)
+            if message.attachments[0].content_type and message.attachments[0].content_type.startswith("image/"):
+                embed.set_image(url=message.attachments[0].url)
+        embed.add_field(name="🔗 Mensagem original", value=f"[Abrir]({message.jump_url})", inline=False)
+        embed.set_footer(text=message.guild.name)
+
+        for member in role.members:
+            if member.bot:
+                continue
+            try:
+                await member.send(embed=embed)
+            except discord.HTTPException:
+                pass
+            await asyncio.sleep(1)  # evita rate limit
 
     @app_commands.command(name="painel_boasvindas", description="Publica o painel de registro (Cidadão/Comerciante/Guarda) neste canal.")
     @app_commands.checks.has_permissions(administrator=True)

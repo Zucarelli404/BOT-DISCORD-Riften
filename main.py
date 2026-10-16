@@ -16,6 +16,7 @@ log = logging.getLogger("WindhelmBot")
 
 intents = discord.Intents.default()
 intents.members = True  # necessário para on_member_join (ativar no Developer Portal)
+intents.message_content = True  # necessário para ler o texto dos Decretos e Leis (ativar no Developer Portal)
 
 
 class WindhelmBot(commands.Bot):
